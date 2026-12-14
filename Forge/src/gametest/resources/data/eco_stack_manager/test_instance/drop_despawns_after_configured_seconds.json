@@ -1,0 +1,7 @@
+{
+  "type": "minecraft:function",
+  "function": "eco_stack_manager:drop_despawns_after_configured_seconds",
+  "environment": "minecraft:default",
+  "structure": "eco_stack_manager:gametest.3x3x3",
+  "max_ticks": 100
+}

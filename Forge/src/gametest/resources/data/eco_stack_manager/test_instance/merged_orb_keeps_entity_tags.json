@@ -1,0 +1,7 @@
+{
+  "type": "minecraft:function",
+  "function": "eco_stack_manager:merged_orb_keeps_entity_tags",
+  "environment": "minecraft:default",
+  "structure": "eco_stack_manager:gametest.3x3x3",
+  "max_ticks": 100
+}

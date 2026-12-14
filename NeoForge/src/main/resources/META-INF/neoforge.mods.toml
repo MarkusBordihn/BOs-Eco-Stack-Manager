@@ -8,21 +8,24 @@ modId = "eco_stack_manager"
 version = "${file.jarVersion}"
 displayName = "Eco Stack Manager"
 displayURL = "https://www.curseforge.com/minecraft/mc-mods/eco-stack-manager"
-logoFile = "logo.png"
+iconFile = "logo.png"
 credits = ""
 authors = "Markus Bordihn"
 description = '''Eco Stack Manager helps optimize Minecraft servers by managing and cleaning up item stacks, XP orbs and user inventories.'''
 
+[[mixins]]
+config = "eco_stack_manager.mixins.json"
+
 [[dependencies.eco_stack_manager]]
 modId = "neoforge"
 type = "required"
-versionRange = "[21.11.0,)"
+versionRange = "${neoforge_version_range}"
 ordering = "NONE"
 side = "BOTH"
 
 [[dependencies.eco_stack_manager]]
 modId = "minecraft"
 type = "required"
-versionRange = "[1.21.11,1.22)"
+versionRange = "${minecraft_version_range}"
 ordering = "NONE"
 side = "BOTH"

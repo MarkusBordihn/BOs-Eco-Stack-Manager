@@ -22,6 +22,7 @@ package de.markusbordihn.ecostackmanager;
 import de.markusbordihn.ecostackmanager.config.Config;
 import de.markusbordihn.ecostackmanager.debug.DebugManager;
 import de.markusbordihn.ecostackmanager.mods.AdditionalModsMessages;
+import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModList;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.fml.loading.FMLEnvironment;
@@ -35,7 +36,7 @@ public class EcoStackManager {
 
   private static final Logger log = LogManager.getLogger(Constants.LOG_NAME);
 
-  public EcoStackManager() {
+  public EcoStackManager(IEventBus modEventBus) {
     Constants.GAME_DIR = FMLPaths.GAMEDIR.get().toFile();
     log.info("Initializing {} (NeoForge) with {} ...", Constants.MOD_NAME, Constants.GAME_DIR);
 
