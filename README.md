@@ -15,32 +15,70 @@
 [![Wiki](https://img.shields.io/badge/dynamic/json?label=Wiki&labelColor=black&color=grey&query=title&url=https://api.modrinth.com/v2/project/CgGEe1h3&style=flat&logo=github)][wiki]
 [![Support me on Ko-fi](https://img.shields.io/badge/Support_me_on_Ko--fi-!?labelColor=black&style=flat&logo=ko-fi)][ko-fi]
 
-Eco Stack Manager helps optimize Minecraft servers by managing and cleaning up item stacks, XP
-orbs and user inventories.
-
-It is an advanced version of the [Adaptive Performance Tweaks: Items][aptweaks] mod and is
-compatible with Forge, Fabric, and NeoForge.
+Eco Stack Manager keeps dropped items and XP orbs under control on busy servers. It merges drops,
+limits item entities and can pack thousands of items into one pile on the ground. It runs on the
+server only and works with vanilla clients on Forge, Fabric and NeoForge.
 
 ## ✨ Features
 
-- **Stacking Items and Blocks**: Automatically stack items and blocks on the server side to reduce
-  clutter and improve performance.
-- **Automatic Cleanup**: Removes older or excessive items and blocks from the world to keep your
-  server running smoothly.
-- **Stacking XP Orbs**: Combines XP orbs within a specified range to reduce lag from large XP farms.
-- **Client-Side Transformations**: Converts multiple items into blocks (e.g., 64 coal into 1 coal
-  block) when picked up or in the inventory to simplify management. (WIP)
-- **Server-Side Optimization**: Operates entirely on the server side to avoid any client-side lag or
-  issues.
+- **Item merging**: Drops of the same item within `collect_radius` merge into one entity. Merges
+  never lose items and keep the younger despawn timer.
+- **Oversized piles** (opt-in): With `oversized_stacks=true`, up to `max_oversized_count` items
+  (default 4,096) share one entity, labeled like `Cobblestone ×1,024`. Players and hoppers take
+  normal stacks from it, and the pile is saved with the world.
+- **Item limits**: Caps item entities per dimension and per item type. Only new drops trigger the
+  limits, loading a chunk never removes items. Piles are never removed, named or enchanted items
+  only above twice the limit.
+- **XP orb merging**: Nearby orbs merge and their values add up, so no experience is lost. Orbs
+  left lying for 100 minutes are removed. If Clumps is installed, orbs are left to Clumps.
+- **Death drop protection**: Items a player drops on death are never merged or removed by the
+  limits, and `death_drop_despawn_seconds` sets how long they stay.
+- **Despawn times**: `despawn_seconds` sets the despawn time per item, item tag or namespace, from
+  seconds up to never.
+- **Flexible lists**: Allow, deny and despawn lists accept item names, item tags like
+  `#minecraft:logs` and whole mods like `create:*`. Whole dimensions can be skipped.
 
-## Usage
+## ⚖️ Compared to Clumps and Adaptive Performance Tweaks
 
-Simply install the mod on your server and it will start managing and optimizing item stacks and XP
-orbs automatically. No additional configuration is required.
+|                                        | Eco Stack Manager | Clumps | [APT][aptweaks] |
+| -------------------------------------- | :---------------: | :----: | :-------------: |
+| Merges XP orbs                         |        ✅         |   ✅   |       ✅        |
+| Merges dropped items                   |        ✅         |   ❌   |       ✅        |
+| Thousands of items in one pile         |        ✅         |   ❌   |       ❌        |
+| Protects player death drops            |        ✅         |   ❌   |       ❌        |
+| Despawn time per item, tag or mod      |        ✅         |   ❌   |       ❌        |
+| Item tags and mod wildcards in lists   |        ✅         |   ❌   |       ❌        |
+| `collect` and `compact` commands       |        ✅         |   ❌   |       ❌        |
+| Tuning of ticks, spawns and view range |        ❌         |   ❌   |       ✅        |
 
-## ℹ️ More Information
+APT turns off its own item and XP features when Eco Stack Manager is installed, so both mods can
+run together.
 
-For detailed information and FAQs, please check the [wiki][wiki].
+## 💬 Commands
+
+- `/eco_stack_manager collect [radius]` pulls nearby drops and XP orbs to you.
+- `/eco_stack_manager compact` turns items in your inventory into blocks, e.g. 9 iron ingots into
+  1 iron block.
+- `/eco_stack_manager stats` shows tracked items, XP orbs, piles and the busiest chunks.
+- `/eco_stack_manager reload` reloads the configuration.
+
+Permissions and details are on the [Commands][wiki-commands] wiki page.
+
+## ⚙️ Configuration
+
+The settings are in `config/eco_stack_manager/` and can be reloaded with
+`/eco_stack_manager reload`. Every option with its default, range and examples is on the
+[Configuration][wiki-configuration] wiki page.
+
+## ❓ FAQ
+
+**Can I disable the automatic cleanup?**
+Yes. Set `max_number_of_items_per_world` and `max_number_of_items_per_type` to `0`. Merging stays
+active.
+
+**What happens to oversized piles if I remove the mod?**
+Each pile keeps only its visible stack of up to 64 items, the rest is lost. Pick up or store large
+piles before removing the mod.
 
 ## 🐛 Report Issues, Bugs, Crashes, or Feature Requests
 
@@ -60,6 +98,10 @@ assets are explicitly excluded.
 [ko-fi]: https://ko-fi.com/Kaworru
 
 [wiki]: https://github.com/MarkusBordihn/BOs-Eco-Stack-Manager/wiki
+
+[wiki-commands]: https://github.com/MarkusBordihn/BOs-Eco-Stack-Manager/wiki/Commands
+
+[wiki-configuration]: https://github.com/MarkusBordihn/BOs-Eco-Stack-Manager/wiki/Configuration
 
 [issues]: https://github.com/MarkusBordihn/BOs-Eco-Stack-Manager/issues
 

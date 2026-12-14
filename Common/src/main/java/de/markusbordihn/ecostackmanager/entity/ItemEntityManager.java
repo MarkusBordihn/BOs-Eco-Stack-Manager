@@ -20,7 +20,9 @@
 package de.markusbordihn.ecostackmanager.entity;
 
 import de.markusbordihn.ecostackmanager.Constants;
+import de.markusbordihn.ecostackmanager.accessor.ItemEntityAccessor;
 import de.markusbordihn.ecostackmanager.config.ItemEntityConfig;
+import de.markusbordihn.ecostackmanager.config.ResourcePattern;
 import java.util.Iterator;
 import java.util.LinkedHashSet;
 import java.util.Map;
@@ -28,7 +30,6 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import org.apache.logging.log4j.LogManager;
@@ -38,6 +39,10 @@ public class ItemEntityManager {
 
   private static final Logger log = LogManager.getLogger(Constants.LOG_NAME);
 
+  private static final double OPEN_SKY_MAX_HEIGHT_DIFFERENCE = 16.0d;
+  private static final int TAGGED_ITEM_REMOVAL_LIMIT_FACTOR = 2;
+  static final int NEVER_PICK_UP_DELAY = 32767;
+
   private static final Map<String, Set<ItemEntity>> itemTypeEntityMap = new ConcurrentHashMap<>();
   private static final Map<String, Set<ItemEntity>> itemWorldEntityMap = new ConcurrentHashMap<>();
 
@@ -45,238 +50,261 @@ public class ItemEntityManager {
 
   private ItemEntityManager() {}
 
-  public static boolean handleItemJoinWorldEvent(ItemEntity itemEntity, ServerLevel serverLevel) {
-    // Check if we got a relevant and valid item entity.
-    String itemName = getNameFromRelevantItemEntity(itemEntity);
-    if (itemName == null || itemName.isEmpty()) {
+  public static void handleServerStopping() {
+    itemTypeEntityMap.clear();
+    itemWorldEntityMap.clear();
+    itemEntityVerificationCounter = 0;
+  }
+
+  public static int getTrackedItemEntityCount(ServerLevel serverLevel) {
+    Set<ItemEntity> itemWorldEntities =
+        itemWorldEntityMap.get(serverLevel.dimension().location().toString());
+    return itemWorldEntities == null ? 0 : itemWorldEntities.size();
+  }
+
+  public static boolean handleItemJoinWorldEvent(
+      ItemEntity itemEntity, ServerLevel serverLevel, boolean loadedFromDisk) {
+    if (itemEntity == null || itemEntity.isRemoved()) {
       return false;
     }
 
-    // Check if item is allowed to be processed
-    if (!isItemAllowedForOptimization(itemName)) {
-      return false;
-    }
-
-    // Get world name and start processing of data
     String levelName = serverLevel.dimension().location().toString();
+    if (ResourcePattern.matchesAny(ItemEntityConfig.dimensionDenyList, levelName)) {
+      return false;
+    }
+
+    String itemName = getItemName(itemEntity);
+    if (!loadedFromDisk) {
+      ItemDespawnManager.applyDespawnTime(itemEntity, itemName);
+    }
+
+    if (DeathDropProtection.isDeathDrop(itemEntity)) {
+      log.debug("[Death Drop {}] {} is protected", levelName, itemEntity);
+      return false;
+    }
+
+    if (!isRelevantItemEntity(itemEntity, itemName)
+        || !isItemAllowedForOptimization(itemName, itemEntity.getItem())) {
+      return false;
+    }
+
     log.debug("[Item Entity joined {}] {} {}", levelName, itemName, itemEntity);
 
-    // Try to merge with existing items
-    if (tryMergeWithExistingItems(itemEntity, serverLevel, levelName, itemName)) {
+    Set<ItemEntity> itemTypeEntities =
+        itemTypeEntityMap.computeIfAbsent(
+            getItemTypeKey(levelName, itemName), itemTypeKey -> new LinkedHashSet<>());
+    if (isItemEntityMergeable(itemEntity)
+        && findAndMergeWithSuitableItem(itemEntity, itemTypeEntities, serverLevel)) {
       return true;
     }
 
-    // Add item to tracking and enforce limits
-    addItemToTrackingAndEnforceLimits(itemEntity, levelName, itemName);
+    addItemToTrackingAndEnforceLimits(itemEntity, levelName, itemTypeEntities, !loadedFromDisk);
 
-    // Verify item entities after a specific number of tracked items.
-    if (itemEntityVerificationCounter++ >= ItemEntityConfig.verificationCycle) {
+    if (++itemEntityVerificationCounter >= ItemEntityConfig.verificationCycle) {
       verifyItemEntities();
       itemEntityVerificationCounter = 0;
     }
 
-    return false;
+    return itemEntity.isRemoved();
   }
 
-  private static boolean isItemAllowedForOptimization(String itemName) {
-    // Check if item is allowed to be optimized.
-    if (!ItemEntityConfig.allowList.isEmpty() && !ItemEntityConfig.allowList.contains(itemName)) {
-      log.debug(
-          "[Item Allow List] {} is not on the allow list: {}",
-          itemName,
-          ItemEntityConfig.allowList);
+  private static boolean isItemAllowedForOptimization(String itemName, ItemStack itemStack) {
+    if (!ItemEntityConfig.allowList.isEmpty()
+        && !ResourcePattern.matchesAny(ItemEntityConfig.allowList, itemName, itemStack)) {
+      log.debug("[Item Allow List] {} is not on the allow list", itemName);
       return false;
     }
 
-    // Check if item is denied to be optimized.
-    if (!ItemEntityConfig.denyList.isEmpty() && ItemEntityConfig.denyList.contains(itemName)) {
-      log.debug(
-          "[Item Deny List] {} will not be optimized: {}", itemName, ItemEntityConfig.denyList);
+    if (ResourcePattern.matchesAny(ItemEntityConfig.denyList, itemName, itemStack)) {
+      log.debug("[Item Deny List] {} will not be optimized", itemName);
       return false;
     }
 
     return true;
   }
 
-  private static boolean tryMergeWithExistingItems(
-      ItemEntity itemEntity, ServerLevel serverLevel, String levelName, String itemName) {
-    String itemTypeEntityMapKey = '[' + levelName + ']' + itemName;
-    itemTypeEntityMap.computeIfAbsent(itemTypeEntityMapKey, k -> new LinkedHashSet<>());
-    Set<ItemEntity> itemTypeEntities = itemTypeEntityMap.get(itemTypeEntityMapKey);
-
+  private static boolean isItemEntityMergeable(ItemEntity itemEntity) {
     ItemStack itemStack = itemEntity.getItem();
-    if (!isItemStackMergeable(itemStack)) {
+    if (!itemStack.isStackable() || itemStack.getMaxStackSize() <= 1) {
       return false;
     }
 
-    return findAndMergeWithSuitableItem(itemEntity, itemStack, itemTypeEntities, serverLevel);
-  }
+    if (ItemEntityConfig.oversizedStacks) {
+      return true;
+    }
 
-  private static boolean isItemStackMergeable(ItemStack itemStack) {
-    return itemStack.isStackable()
-        && itemStack.getCount() < itemStack.getMaxStackSize()
-        && itemStack.getMaxStackSize() > 1;
+    return itemStack.getCount() < itemStack.getMaxStackSize()
+        && !OversizedStackManager.hasReserve(itemEntity);
   }
 
   private static boolean findAndMergeWithSuitableItem(
-      ItemEntity itemEntity,
-      ItemStack itemStack,
-      Set<ItemEntity> itemTypeEntities,
-      ServerLevel serverLevel) {
-    // Get basic information about the current item.
+      ItemEntity itemEntity, Set<ItemEntity> itemTypeEntities, ServerLevel serverLevel) {
     double x = itemEntity.getX();
     double y = itemEntity.getY();
     double z = itemEntity.getZ();
-    MergeAreaBounds bounds = new MergeAreaBounds(x, y, z, ItemEntityConfig.collectRadius);
     boolean itemCanSeeSky = serverLevel.canSeeSky(itemEntity.blockPosition());
 
-    // Create defensive copy to prevent concurrent modification issues
-    ItemEntity[] entityArray;
-    try {
-      entityArray = itemTypeEntities.toArray(new ItemEntity[0]);
-    } catch (Exception e) {
-      log.debug("Failed to create entity array for merge operation: {}", e.getMessage());
-      return false;
-    }
-
-    for (ItemEntity existingItemEntity : entityArray) {
-      if (existingItemEntity == null || existingItemEntity.isRemoved()) {
+    for (ItemEntity existingItemEntity : itemTypeEntities.toArray(new ItemEntity[0])) {
+      if (existingItemEntity.isRemoved()) {
         continue;
       }
 
+      ItemStack itemStack = itemEntity.getItem();
       ItemStack existingItemStack = existingItemEntity.getItem();
-
       if (shouldMergeItems(
-          itemEntity,
-          itemStack,
-          itemCanSeeSky,
-          existingItemEntity,
-          existingItemStack,
-          bounds,
-          serverLevel)) {
-        mergeItemStacks(itemEntity, itemStack, existingItemEntity, existingItemStack, x, y, z);
-        return true;
+          itemEntity, itemStack, itemCanSeeSky, existingItemEntity, existingItemStack, serverLevel)) {
+        if (ItemEntityConfig.oversizedStacks) {
+          mergeIntoOversizedStack(itemEntity, itemStack, existingItemEntity, existingItemStack);
+        } else {
+          mergeItemStacks(itemEntity, itemStack, existingItemEntity, existingItemStack);
+        }
+        moveToLastDrop(existingItemEntity, x, y, z);
+        if (itemEntity.isRemoved()) {
+          return true;
+        }
       }
     }
     return false;
   }
 
   private static void addItemToTrackingAndEnforceLimits(
-      ItemEntity itemEntity, String levelName, String itemName) {
-    itemWorldEntityMap.computeIfAbsent(levelName, k -> new LinkedHashSet<>());
-    Set<ItemEntity> itemWorldEntities = itemWorldEntityMap.get(levelName);
+      ItemEntity itemEntity,
+      String levelName,
+      Set<ItemEntity> itemTypeEntities,
+      boolean enforceLimits) {
+    Set<ItemEntity> itemWorldEntities =
+        itemWorldEntityMap.computeIfAbsent(levelName, worldName -> new LinkedHashSet<>());
     itemWorldEntities.add(itemEntity);
+    if (enforceLimits) {
+      enforceWorldItemLimit(itemWorldEntities, levelName);
+    }
 
-    enforceWorldItemLimit(itemWorldEntities, levelName, itemName);
-
-    String itemTypeEntityMapKey = '[' + levelName + ']' + itemName;
-    Set<ItemEntity> itemTypeEntities = itemTypeEntityMap.get(itemTypeEntityMapKey);
-    if (itemTypeEntities != null) {
-      itemTypeEntities.add(itemEntity);
+    itemTypeEntities.add(itemEntity);
+    if (enforceLimits) {
       enforceTypeItemLimit(itemTypeEntities, itemWorldEntities);
     }
   }
 
-  private static void enforceWorldItemLimit(
-      Set<ItemEntity> itemWorldEntities, String levelName, String itemName) {
-    int numberOfItemWorldEntities = itemWorldEntities.size();
-    if (ItemEntityConfig.maxNumberOfItemsPerWorld > 0
-        && numberOfItemWorldEntities > ItemEntityConfig.maxNumberOfItemsPerWorld) {
-      ItemEntity firstItemWorldEntity = itemWorldEntities.iterator().next();
-      log.debug(
-          "[Item Entity World Limit {}] Removing first item {}",
-          numberOfItemWorldEntities,
-          firstItemWorldEntity);
-      firstItemWorldEntity.discard();
-      itemWorldEntities.remove(firstItemWorldEntity);
-      Set<ItemEntity> itemEntities = itemTypeEntityMap.get('[' + levelName + ']' + itemName);
-      if (itemEntities != null) {
-        itemEntities.remove(firstItemWorldEntity);
-      }
+  private static void enforceWorldItemLimit(Set<ItemEntity> itemWorldEntities, String levelName) {
+    int limit = ItemEntityConfig.maxNumberOfItemsPerWorld;
+    if (limit <= 0 || itemWorldEntities.size() <= limit) {
+      return;
+    }
+
+    ItemEntity removalCandidate = findRemovalCandidate(itemWorldEntities, limit);
+    if (removalCandidate == null) {
+      return;
+    }
+
+    log.debug(
+        "[Item Entity World Limit {}] Removing item {}", itemWorldEntities.size(), removalCandidate);
+    removalCandidate.discard();
+    itemWorldEntities.remove(removalCandidate);
+    Set<ItemEntity> itemTypeEntities =
+        itemTypeEntityMap.get(getItemTypeKey(levelName, getItemName(removalCandidate)));
+    if (itemTypeEntities != null) {
+      itemTypeEntities.remove(removalCandidate);
     }
   }
 
   private static void enforceTypeItemLimit(
       Set<ItemEntity> itemTypeEntities, Set<ItemEntity> itemWorldEntities) {
-    int numberOfItemTypeEntities = itemTypeEntities.size();
-    if (ItemEntityConfig.maxNumberOfItemsPerType > 0
-        && numberOfItemTypeEntities > ItemEntityConfig.maxNumberOfItemsPerType) {
-      ItemEntity firstItemEntity = itemTypeEntities.iterator().next();
-      log.debug(
-          "[Item Entity Type Limit {}] Removing first item {}",
-          numberOfItemTypeEntities,
-          firstItemEntity);
-      firstItemEntity.discard();
-      itemTypeEntities.remove(firstItemEntity);
-      itemWorldEntities.remove(firstItemEntity);
-    }
-  }
-
-  public static void handleItemLeaveWorldEvent(ItemEntity itemEntity, ServerLevel serverLevel) {
-    // Check if we got a relevant and valid item entity.
-    String itemName = getNameFromRelevantItemEntity(itemEntity);
-    if (itemName == null || itemName.isEmpty()) {
+    int limit = ItemEntityConfig.maxNumberOfItemsPerType;
+    if (limit <= 0 || itemTypeEntities.size() <= limit) {
       return;
     }
 
-    // Get world name and start processing of data
-    String levelName = serverLevel.dimension().location().toString();
+    ItemEntity removalCandidate = findRemovalCandidate(itemTypeEntities, limit);
+    if (removalCandidate == null) {
+      return;
+    }
 
-    // Remove item from world map.
+    log.debug(
+        "[Item Entity Type Limit {}] Removing item {}", itemTypeEntities.size(), removalCandidate);
+    removalCandidate.discard();
+    itemTypeEntities.remove(removalCandidate);
+    itemWorldEntities.remove(removalCandidate);
+  }
+
+  private static ItemEntity findRemovalCandidate(Set<ItemEntity> itemEntities, int limit) {
+    ItemEntity oldestTaggedItemEntity = null;
+    for (ItemEntity itemEntity : itemEntities) {
+      if (OversizedStackManager.hasReserve(itemEntity)) {
+        continue;
+      }
+      if (!itemEntity.getItem().hasTag()) {
+        return itemEntity;
+      }
+      if (oldestTaggedItemEntity == null) {
+        oldestTaggedItemEntity = itemEntity;
+      }
+    }
+
+    if (itemEntities.size() <= limit * TAGGED_ITEM_REMOVAL_LIMIT_FACTOR) {
+      return null;
+    }
+
+    return oldestTaggedItemEntity;
+  }
+
+  public static void handleItemLeaveWorldEvent(ItemEntity itemEntity, ServerLevel serverLevel) {
+    if (itemEntity == null) {
+      return;
+    }
+
+    String levelName = serverLevel.dimension().location().toString();
     Set<ItemEntity> itemWorldEntities = itemWorldEntityMap.get(levelName);
     if (itemWorldEntities != null) {
       itemWorldEntities.remove(itemEntity);
     }
 
-    // Remove item from world type map.
-    Set<ItemEntity> itemTypeEntities = itemTypeEntityMap.get('[' + levelName + ']' + itemName);
+    String levelPrefix = '[' + levelName + ']';
+    if (itemEntity.getItem().isEmpty()) {
+      itemTypeEntityMap.forEach(
+          (itemTypeEntityMapKey, itemTypeEntities) -> {
+            if (itemTypeEntityMapKey.startsWith(levelPrefix)) {
+              itemTypeEntities.remove(itemEntity);
+            }
+          });
+      return;
+    }
+
+    Set<ItemEntity> itemTypeEntities = itemTypeEntityMap.get(levelPrefix + getItemName(itemEntity));
     if (itemTypeEntities != null) {
-      if (log.isDebugEnabled()) {
-        log.debug("[Item Entity leaved {}] {} {}.", levelName, itemName, itemEntity);
-      }
       itemTypeEntities.remove(itemEntity);
-    } else {
-      log.warn("[Item Entity leaved {}] {} {} was not tracked!", levelName, itemName, itemEntity);
     }
   }
 
-  private static String getNameFromRelevantItemEntity(final ItemEntity itemEntity) {
-    if (itemEntity == null || itemEntity.isRemoved() || itemEntity.hasCustomName()) {
-      return null;
+  static String getItemName(ItemEntity itemEntity) {
+    return BuiltInRegistries.ITEM.getKey(itemEntity.getItem().getItem()).toString();
+  }
+
+  private static String getItemTypeKey(String levelName, String itemName) {
+    return '[' + levelName + ']' + itemName;
+  }
+
+  private static boolean isRelevantItemEntity(ItemEntity itemEntity, String itemName) {
+    if (itemEntity.getItem().isEmpty()
+        || (itemEntity.hasCustomName() && !OversizedStackManager.hasReserve(itemEntity))
+        || isDisplayItem(itemEntity)) {
+      return false;
     }
 
-    // All items have the entity minecraft.item, so we are using the translation key
-    // to better distinguish the different types of items and minecraft.item as backup.
-    String itemName = BuiltInRegistries.ITEM.getKey(itemEntity.getItem().getItem()).toString();
-    if (itemName.isEmpty()) {
-      return null;
-    }
+    // Create uses its own item entity handling and pseudo entities for interactive blocks.
+    return !Constants.MOD_CREATE_LOADED || !itemName.startsWith(Constants.MOD_CREATE_ID + ':');
+  }
 
-    // Ignore dropped air blocks because these are not used at all by the players.
-    // Warning: Removing the air block is a bad idea, because it's used to pre-reserve the space.
-    if (itemName.equals("block.minecraft.air") || itemName.equals("minecraft:air")) {
-      return null;
-    }
-
-    // Ignore specific entities from mods which implements their own spawn handling, logic or
-    // using pseudo mobs for interactive blocks.
-    if (Constants.MOD_CREATE_LOADED && itemName.startsWith("create")) {
-      return null;
-    }
-
-    return itemName;
+  private static boolean isDisplayItem(ItemEntity itemEntity) {
+    return ((ItemEntityAccessor) itemEntity).getPickupDelay() == NEVER_PICK_UP_DELAY;
   }
 
   private static void verifyItemEntities() {
     log.debug("[Verification] Start verification of tracked item entities ...");
 
-    // Verify Entities in overall overview
     int removedItemsType = getRemovedItemEntities(itemTypeEntityMap);
 
-    // Verify Entities from world specific overview
     int removedItemsWorld = getRemovedItemEntities(itemWorldEntityMap);
 
-    // Clean up empty sets to prevent memory leaks
     cleanupEmptySets();
 
     if (removedItemsType > 0 || removedItemsWorld > 0) {
@@ -289,26 +317,23 @@ public class ItemEntityManager {
   }
 
   private static void cleanupEmptySets() {
-    // Remove empty sets from itemTypeEntityMap to prevent memory leaks
     itemTypeEntityMap.entrySet().removeIf(entry -> entry.getValue().isEmpty());
 
-    // Remove empty sets from itemWorldEntityMap to prevent memory leaks
     itemWorldEntityMap.entrySet().removeIf(entry -> entry.getValue().isEmpty());
   }
 
-  private static int getRemovedItemEntities(Map<String, Set<ItemEntity>> itemTypeEntityMap) {
-    int removedItemsType = 0;
-    for (Set<ItemEntity> entities : itemTypeEntityMap.values()) {
-      Iterator<ItemEntity> entityIterator = entities.iterator();
-      while (entityIterator.hasNext()) {
-        Entity entity = entityIterator.next();
-        if (entity != null && entity.isRemoved()) {
-          entityIterator.remove();
-          removedItemsType++;
+  private static int getRemovedItemEntities(Map<String, Set<ItemEntity>> trackedItemEntities) {
+    int removedItemEntities = 0;
+    for (Set<ItemEntity> itemEntities : trackedItemEntities.values()) {
+      Iterator<ItemEntity> itemEntityIterator = itemEntities.iterator();
+      while (itemEntityIterator.hasNext()) {
+        if (itemEntityIterator.next().isRemoved()) {
+          itemEntityIterator.remove();
+          removedItemEntities++;
         }
       }
     }
-    return removedItemsType;
+    return removedItemEntities;
   }
 
   private static boolean shouldMergeItems(
@@ -317,77 +342,106 @@ public class ItemEntityManager {
       final boolean itemCanSeeSky,
       final ItemEntity existingItemEntity,
       final ItemStack existingItemStack,
-      final MergeAreaBounds bounds,
       final ServerLevel serverLevel) {
-    // Add defensive null checks and synchronization to prevent race conditions
-    if (existingItemEntity == null || existingItemStack == null || existingItemEntity.isRemoved()) {
+    double collectRadius = ItemEntityConfig.collectRadius;
+    if (itemEntity.getId() == existingItemEntity.getId()
+        || Math.abs(existingItemEntity.getX() - itemEntity.getX()) > collectRadius
+        || Math.abs(existingItemEntity.getZ() - itemEntity.getZ()) > collectRadius
+        || !hasMergeCapacity(itemEntity, itemStack, existingItemEntity, existingItemStack)) {
       return false;
     }
 
-    boolean existingItemCanSeeSky = serverLevel.canSeeSky(existingItemEntity.blockPosition());
-    int x = (int) existingItemEntity.getX();
-    int y = (int) existingItemEntity.getY();
-    int z = (int) existingItemEntity.getZ();
+    double heightDifference = Math.abs(existingItemEntity.getY() - itemEntity.getY());
+    return heightDifference <= collectRadius
+        || (itemCanSeeSky
+            && heightDifference <= OPEN_SKY_MAX_HEIGHT_DIFFERENCE
+            && serverLevel.canSeeSky(existingItemEntity.blockPosition()));
+  }
 
-    // Check if entity is still alive before proceeding with merge logic
-    return itemEntity.getId() != existingItemEntity.getId()
-        && existingItemEntity.isAlive()
-        && !existingItemEntity.isRemoved()
-        && ItemEntity.areMergable(itemStack, existingItemStack)
-        && (bounds.xStart < x && x < bounds.xEnd)
-        && ((itemCanSeeSky && existingItemCanSeeSky) || (bounds.yStart < y && y < bounds.yEnd))
-        && (bounds.zStart < z && z < bounds.zEnd);
+  private static boolean hasMergeCapacity(
+      ItemEntity itemEntity,
+      ItemStack itemStack,
+      ItemEntity existingItemEntity,
+      ItemStack existingItemStack) {
+    if (!ItemEntityConfig.oversizedStacks) {
+      return !OversizedStackManager.hasReserve(existingItemEntity)
+          && ItemEntity.areMergable(itemStack, existingItemStack)
+          && existingItemStack.getCount() < getMaxMergedStackSize(existingItemStack);
+    }
+
+    return !itemStack.isEmpty()
+        && !existingItemStack.isEmpty()
+        && ItemStack.isSameItemSameTags(itemStack, existingItemStack)
+        && OversizedStackManager.getTotalCount(existingItemEntity)
+            < getMaxOversizedCount(existingItemStack);
   }
 
   private static void mergeItemStacks(
       ItemEntity itemEntity,
       ItemStack itemStack,
       ItemEntity existingItemEntity,
-      ItemStack existingItemStack,
-      final double x,
-      final double y,
-      final double z) {
-    // Additional safety check before merging
-    if (existingItemEntity == null || existingItemEntity.isRemoved() || itemEntity.isRemoved()) {
-      log.warn("Attempted to merge removed or null item entities");
-      return;
-    }
-
-    // Combine item stacks and update the existing item entity.
+      ItemStack existingItemStack) {
     ItemStack combinedItemStack =
-        ItemEntity.merge(existingItemStack, itemStack, ItemEntityConfig.maxStackSize);
+        ItemEntity.merge(existingItemStack, itemStack, getMaxMergedStackSize(existingItemStack));
     log.debug(
         "[Merging Item Entity] {} with {} and {} items",
         itemEntity,
         existingItemEntity,
         combinedItemStack);
 
-    // Set the combined item stack to the existing item entity.
     existingItemEntity.setItem(combinedItemStack);
+    ((ItemEntityAccessor) existingItemEntity)
+        .setAge(Math.min(existingItemEntity.getAge(), itemEntity.getAge()));
 
-    // Remove item entity before moving the existing item entity to the new position.
-    if (!itemEntity.isRemoved()) {
+    if (itemStack.isEmpty()) {
       itemEntity.discard();
+    } else {
+      itemEntity.setItem(itemStack.copy());
     }
+  }
 
-    // Update position of the item entity to the new position, but adjust the z position.
+  private static void mergeIntoOversizedStack(
+      ItemEntity itemEntity,
+      ItemStack itemStack,
+      ItemEntity existingItemEntity,
+      ItemStack existingItemStack) {
+    int existingTotalCount = OversizedStackManager.getTotalCount(existingItemEntity);
+    int incomingTotalCount = OversizedStackManager.getTotalCount(itemEntity);
+    int transferCount =
+        Math.min(incomingTotalCount, getMaxOversizedCount(existingItemStack) - existingTotalCount);
+    log.debug(
+        "[Merging Oversized Item Entity] {} into {} with {} items",
+        itemEntity,
+        existingItemEntity,
+        transferCount);
+
+    OversizedStackManager.setTotalCount(
+        existingItemEntity, existingItemStack, existingTotalCount + transferCount);
+    ((ItemEntityAccessor) existingItemEntity)
+        .setAge(Math.min(existingItemEntity.getAge(), itemEntity.getAge()));
+
+    int remainingCount = incomingTotalCount - transferCount;
+    if (remainingCount <= 0) {
+      OversizedStackManager.clearReserve(itemEntity);
+      itemEntity.discard();
+    } else {
+      OversizedStackManager.setTotalCount(itemEntity, itemStack, remainingCount);
+    }
+  }
+
+  private static void moveToLastDrop(
+      ItemEntity existingItemEntity, final double x, final double y, final double z) {
     if (ItemEntityConfig.movePositionToLastDrop) {
       existingItemEntity.setPos(
           x, existingItemEntity.getY() + ((y - existingItemEntity.getY()) / 4), z);
     }
   }
 
-  // Helper class to encapsulate merge area bounds
-  private static class MergeAreaBounds {
-    final int xStart, yStart, zStart, xEnd, yEnd, zEnd;
+  static int getMaxMergedStackSize(ItemStack itemStack) {
+    return Math.min(itemStack.getMaxStackSize(), ItemEntityConfig.maxStackSize);
+  }
 
-    MergeAreaBounds(double x, double y, double z, int radius) {
-      this.xStart = (int) x - radius;
-      this.yStart = (int) y - radius;
-      this.zStart = (int) z - radius;
-      this.xEnd = (int) x + radius;
-      this.yEnd = (int) y + radius;
-      this.zEnd = (int) z + radius;
-    }
+  private static int getMaxOversizedCount(ItemStack itemStack) {
+    return Math.max(getMaxMergedStackSize(itemStack), ItemEntityConfig.maxOversizedCount);
   }
 }

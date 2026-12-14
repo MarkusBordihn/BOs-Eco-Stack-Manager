@@ -34,11 +34,15 @@ forge*changelog.txt
 # Template placeholder files
 put_your_*_here
 
+# Client Runtime Interface Toolkit
+.client_test
+
 # Other
 .DS_Store
 generated
 *.bak
 *.clip
 *.log
+*.log.gz
 *.patch.txt
 *.stackdump

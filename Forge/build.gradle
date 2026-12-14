@@ -1,7 +1,8 @@
 plugins {
   id 'maven-publish'
   id 'net.minecraftforge.gradle' version '6.+'
-  id 'com.matthewprenger.cursegradle' version '1.4.0'
+  id 'org.spongepowered.mixin' version '0.7.+'
+  id 'net.darkhax.curseforgegradle' version '1.1.28'
   id 'nu.studer.credentials' version '3.0'
   id "com.modrinth.minotaur" version "2.+"
 }
@@ -11,6 +12,15 @@ apply plugin: 'net.minecraftforge.gradle'
 archivesBaseName = "${mod_id}-forge-${minecraft_version}"
 
 println('Java: ' + System.getProperty('java.version') + ' JVM: ' + System.getProperty('java.vm.version') + '(' + System.getProperty('java.vendor') + ') Arch: ' + System.getProperty('os.arch'))
+sourceSets {
+  gametest {
+    java.srcDir project(":Common").file('src/gametest/java')
+    resources.srcDir project(":Common").file('src/gametest/resources')
+    compileClasspath += sourceSets.main.compileClasspath + sourceSets.main.output
+    runtimeClasspath += sourceSets.main.runtimeClasspath + sourceSets.main.output
+  }
+}
+
 minecraft {
   mappings channel: 'official', version: "${project.minecraft_version}"
   // makeObfSourceJar = false // an Srg named sources jar is made by default. uncomment this to disable.
@@ -41,6 +51,13 @@ minecraft {
       args '--username', 'guest_player'
     }
 
+    if (rootProject.findProperty('clientRuntimeTest')?.isAvailable()) {
+      clientTest {
+        parent minecraft.runs.client
+        workingDirectory project.file('run/clienttest')
+      }
+    }
+
     server {
       jvmArgs "-XX:+AllowEnhancedClassRedefinition"
       workingDirectory project.file('run/server')
@@ -67,6 +84,7 @@ minecraft {
       mods {
         "${project.mod_id}" {
           source sourceSets.main
+          source sourceSets.gametest
         }
       }
 
@@ -96,17 +114,31 @@ sourceSets.main.resources { srcDir 'src/generated/resources' }
 dependencies {
   minecraft "net.minecraftforge:forge:${project.minecraft_version}-${project.forge_version}"
 
+  // Mixin dependencies
+  annotationProcessor "org.spongepowered:mixin:0.8.7:processor"
+
   // Include Common code
   compileOnly project(":Common")
 
   // Integration test dependencies
 
-  // Additional helpful Mods for development (runtime dependency)
-  runtimeOnly fg.deobf("curse.maven:xaeros_minimap-263420:${project.xaeros_minimap_mod}")
-  runtimeOnly fg.deobf("curse.maven:spark-361579:${project.spark_mod}")
+  // Additional helpful Mods for development (runtime dependency), kept out of test screenshots
+  boolean isTestRun = gradle.startParameter.taskNames.any { taskName ->
+    ['test', 'check', 'build'].any { testTask -> taskName.toLowerCase().contains(testTask) }
+  }
+  if (!isTestRun) {
+    runtimeOnly fg.deobf("curse.maven:xaeros_minimap-263420:${project.xaeros_minimap_mod}")
+    runtimeOnly fg.deobf("curse.maven:spark-361579:${project.spark_mod}")
+  }
 }
 
-tasks.withType(JavaCompile).configureEach {
+mixin {
+  config 'eco_stack_manager.mixins.json'
+
+  add sourceSets.main, 'eco_stack_manager.refmap.json'
+}
+
+tasks.withType(JavaCompile).matching { it.name != 'compileGametestJava' }.configureEach {
   source(project(":Common").sourceSets.main.allSource)
 }
 
@@ -124,7 +156,8 @@ jar {
         "Implementation-Title"    : project.name,
         "Implementation-Version"  : "${project.version}",
         "Implementation-Vendor"   : "${project.mod_id}",
-        "Implementation-Timestamp": new Date().format("yyyy-MM-dd'T'HH:mm:ssZ")
+        "Implementation-Timestamp": new Date().format("yyyy-MM-dd'T'HH:mm:ssZ"),
+        "MixinConfigs"            : "eco_stack_manager.mixins.json"
     ])
   }
 }
@@ -143,17 +176,21 @@ publishing {
   }
 }
 
-curseforge {
-  apiKey = "${credentials.forKey('curseforge_api_token')}"
-  project {
-    id = "${project.curseforge_project_id}"
-    changelog = rootProject.file("CHANGELOG.md")
-    changelogType = 'markdown'
-    releaseType = "${project.curseforge_release_type}"
-    addGameVersion("${project.minecraft_version}")
-    addGameVersion("Forge")
-    addGameVersion("NeoForge")
-    mainArtifact(jar)
+// CurseForge Publishing
+if (project.hasProperty('curseforge_project_id') && project.curseforge_project_id) {
+  tasks.register('curseforge', net.darkhax.curseforgegradle.TaskPublishCurseForge) {
+    group = 'publishing'
+    description = 'Uploads to CurseForge'
+    apiToken = "${credentials.forKey('curseforge_api_token')}"
+
+    def mainFile = upload(project.curseforge_project_id, jar)
+    mainFile.changelogType = 'markdown'
+    mainFile.changelog = rootProject.file("CHANGELOG.md").text
+    mainFile.releaseType = "${project.curseforge_release_type}"
+    mainFile.addEnvironment("Client", "Server")
+    mainFile.addModLoader('Forge')
+    mainFile.addModLoader('NeoForge')
+    mainFile.addGameVersion("${project.minecraft_version}")
   }
 }
 

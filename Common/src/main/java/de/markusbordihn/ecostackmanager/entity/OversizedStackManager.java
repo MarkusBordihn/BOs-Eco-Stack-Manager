@@ -1,0 +1,230 @@
+/*
+ * Copyright 2026 Markus Bordihn
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy of this software and
+ * associated documentation files (the "Software"), to deal in the Software without restriction,
+ * including without limitation the rights to use, copy, modify, merge, publish, distribute,
+ * sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all copies or
+ * substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT
+ * NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+ * NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM,
+ * DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+ */
+
+package de.markusbordihn.ecostackmanager.entity;
+
+import de.markusbordihn.ecostackmanager.Constants;
+import de.markusbordihn.ecostackmanager.accessor.ItemEntityAccessor;
+import de.markusbordihn.ecostackmanager.accessor.OversizedStackAccessor;
+import java.util.Locale;
+import java.util.Queue;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import net.minecraft.ChatFormatting;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.tags.TagKey;
+import net.minecraft.world.entity.Entity.RemovalReason;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.phys.Vec3;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+
+public class OversizedStackManager {
+
+  private static final Logger log = LogManager.getLogger(Constants.LOG_NAME);
+
+  private static final String RESERVE_COUNT_TAG = "EcoStackManagerReserveCount";
+
+  private static final TagKey<Item> VALUABLE_ITEMS =
+      TagKey.create(Registries.ITEM, new ResourceLocation(Constants.MOD_ID, "valuable_items"));
+
+  // Vanilla Entity#checkBelowWorld discards entities 64 blocks below the minimum build height.
+  private static final int BELOW_WORLD_DEPTH = 64;
+
+  private static final Set<ItemEntity> oversizedItemEntities = ConcurrentHashMap.newKeySet();
+  private static final Queue<PendingRespawn> pendingRespawns = new ConcurrentLinkedQueue<>();
+
+  private OversizedStackManager() {}
+
+  public static void writeReserve(CompoundTag compoundTag, int reserveCount) {
+    if (reserveCount <= 0) {
+      return;
+    }
+
+    compoundTag.putInt(RESERVE_COUNT_TAG, reserveCount);
+
+    // Entity#saveWithoutId stores the derived count label, which must not outlive the mod.
+    compoundTag.remove("CustomName");
+    compoundTag.remove("CustomNameVisible");
+  }
+
+  public static int readReserve(CompoundTag compoundTag) {
+    return Math.max(0, compoundTag.getInt(RESERVE_COUNT_TAG));
+  }
+
+  public static int getReserveCount(ItemEntity itemEntity) {
+    return ((OversizedStackAccessor) itemEntity).ecostackmanager$getReserveCount();
+  }
+
+  public static boolean hasReserve(ItemEntity itemEntity) {
+    return getReserveCount(itemEntity) > 0;
+  }
+
+  public static int getTotalCount(ItemEntity itemEntity) {
+    return itemEntity.getItem().getCount() + getReserveCount(itemEntity);
+  }
+
+  public static void setTotalCount(ItemEntity itemEntity, ItemStack itemStack, int totalCount) {
+    int visibleCount = Math.min(totalCount, ItemEntityManager.getMaxMergedStackSize(itemStack));
+    int reserveCount = totalCount - visibleCount;
+    itemEntity.setItem(itemStack.copyWithCount(visibleCount));
+    ((OversizedStackAccessor) itemEntity).ecostackmanager$setReserve(itemStack, reserveCount);
+    updateOversizedState(itemEntity, itemStack, reserveCount, totalCount);
+  }
+
+  public static void clearReserve(ItemEntity itemEntity) {
+    ((OversizedStackAccessor) itemEntity).ecostackmanager$setReserve(ItemStack.EMPTY, 0);
+    oversizedItemEntities.remove(itemEntity);
+  }
+
+  public static void handleItemJoinWorldEvent(ItemEntity itemEntity) {
+    int reserveCount = getReserveCount(itemEntity);
+    if (reserveCount <= 0 || itemEntity.isRemoved()) {
+      return;
+    }
+
+    ItemStack itemStack = itemEntity.getItem();
+    updateOversizedState(itemEntity, itemStack, reserveCount, itemStack.getCount() + reserveCount);
+  }
+
+  public static void handleItemLeaveWorldEvent(ItemEntity itemEntity, ServerLevel serverLevel) {
+    oversizedItemEntities.remove(itemEntity);
+    OversizedStackAccessor oversizedStackAccessor = (OversizedStackAccessor) itemEntity;
+    int reserveCount = oversizedStackAccessor.ecostackmanager$getReserveCount();
+    if (reserveCount <= 0
+        || itemEntity.getRemovalReason() != RemovalReason.DISCARDED
+        || isLostLikeVanilla(itemEntity, serverLevel)) {
+      return;
+    }
+
+    ItemStack reserveItem = oversizedStackAccessor.ecostackmanager$getReserveItem();
+    pendingRespawns.add(
+        new PendingRespawn(serverLevel, createRespawnTag(itemEntity, reserveItem, reserveCount)));
+    oversizedStackAccessor.ecostackmanager$setReserve(ItemStack.EMPTY, 0);
+    log.debug("[Oversized Stack] Respawning {} reserved {}", reserveCount, reserveItem);
+  }
+
+  public static void handleServerTick() {
+    respawnPendingItemEntities();
+    refillOversizedItemEntities();
+  }
+
+  public static void handleServerStopping() {
+    oversizedItemEntities.clear();
+    pendingRespawns.clear();
+  }
+
+  public static int getOversizedStackCount(ServerLevel serverLevel) {
+    return (int)
+        oversizedItemEntities.stream()
+            .filter(itemEntity -> itemEntity.level() == serverLevel)
+            .count();
+  }
+
+  public static long getReservedItemCount(ServerLevel serverLevel) {
+    return oversizedItemEntities.stream()
+        .filter(itemEntity -> itemEntity.level() == serverLevel)
+        .mapToLong(OversizedStackManager::getReserveCount)
+        .sum();
+  }
+
+  private static boolean isLostLikeVanilla(ItemEntity itemEntity, ServerLevel serverLevel) {
+    return ((OversizedStackAccessor) itemEntity).ecostackmanager$hasExpired()
+        || ((ItemEntityAccessor) itemEntity).getHealth() <= 0
+        || itemEntity.getY() < serverLevel.getMinBuildHeight() - BELOW_WORLD_DEPTH;
+  }
+
+  private static CompoundTag createRespawnTag(
+      ItemEntity itemEntity, ItemStack reserveItem, int reserveCount) {
+    CompoundTag entityTag = itemEntity.saveWithoutId(new CompoundTag());
+    entityTag.remove("UUID");
+    entityTag.remove(RESERVE_COUNT_TAG);
+
+    int visibleCount = Math.min(reserveCount, ItemEntityManager.getMaxMergedStackSize(reserveItem));
+    entityTag.put("Item", reserveItem.copyWithCount(visibleCount).save(new CompoundTag()));
+    writeReserve(entityTag, reserveCount - visibleCount);
+    return entityTag;
+  }
+
+  private static void respawnPendingItemEntities() {
+    PendingRespawn pendingRespawn;
+    while ((pendingRespawn = pendingRespawns.poll()) != null) {
+      ItemEntity itemEntity = EntityType.ITEM.create(pendingRespawn.serverLevel());
+      if (itemEntity == null) {
+        log.error("Unable to respawn reserved items from {}", pendingRespawn.entityTag());
+        continue;
+      }
+
+      itemEntity.load(pendingRespawn.entityTag());
+      itemEntity.setDeltaMovement(Vec3.ZERO);
+      pendingRespawn.serverLevel().addFreshEntity(itemEntity);
+    }
+  }
+
+  private static void refillOversizedItemEntities() {
+    for (ItemEntity itemEntity : oversizedItemEntities) {
+      if (itemEntity.isRemoved()) {
+        oversizedItemEntities.remove(itemEntity);
+        continue;
+      }
+
+      ItemStack itemStack = itemEntity.getItem();
+      int reserveCount = getReserveCount(itemEntity);
+      if (!itemStack.isEmpty()
+          && (reserveCount <= 0
+              || itemStack.getCount() < ItemEntityManager.getMaxMergedStackSize(itemStack))) {
+        setTotalCount(itemEntity, itemStack, itemStack.getCount() + reserveCount);
+      }
+    }
+  }
+
+  private static void updateOversizedState(
+      ItemEntity itemEntity, ItemStack itemStack, int reserveCount, int totalCount) {
+    if (reserveCount > 0) {
+      oversizedItemEntities.add(itemEntity);
+      itemEntity.setCustomName(
+          itemStack
+              .getHoverName()
+              .copy()
+              .append(String.format(Locale.ROOT, " ×%,d", totalCount))
+              .withStyle(getLabelColor(itemStack)));
+      itemEntity.setCustomNameVisible(true);
+    } else if (oversizedItemEntities.remove(itemEntity)) {
+      itemEntity.setCustomName(null);
+      itemEntity.setCustomNameVisible(false);
+    }
+  }
+
+  private static ChatFormatting getLabelColor(ItemStack itemStack) {
+    if (itemStack.is(VALUABLE_ITEMS)) {
+      return ChatFormatting.GOLD;
+    }
+
+    return itemStack.getRarity().color;
+  }
+
+  private record PendingRespawn(ServerLevel serverLevel, CompoundTag entityTag) {}
+}

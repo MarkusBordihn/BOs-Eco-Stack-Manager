@@ -16,8 +16,23 @@ minecraft {
   }
 }
 
+sourceSets {
+  gametest {
+    compileClasspath += sourceSets.main.compileClasspath + sourceSets.main.output
+    runtimeClasspath += sourceSets.main.runtimeClasspath + sourceSets.main.output
+  }
+}
+
 dependencies {
   compileOnly group: 'org.spongepowered', name: 'mixin', version: '0.8.5'
+
+  testImplementation 'org.junit.jupiter:junit-jupiter:5.10.2'
+  testImplementation 'org.mockito:mockito-core:5.12.0'
+  testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+test {
+  useJUnitPlatform()
 }
 
 processResources {
