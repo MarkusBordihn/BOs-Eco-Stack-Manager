@@ -1,0 +1,7 @@
+{
+  "type": "minecraft:function",
+  "function": "eco_stack_manager:lower_max_stack_size_keeps_remainder",
+  "environment": "minecraft:default",
+  "structure": "eco_stack_manager:gametest.3x3x3",
+  "max_ticks": 100
+}

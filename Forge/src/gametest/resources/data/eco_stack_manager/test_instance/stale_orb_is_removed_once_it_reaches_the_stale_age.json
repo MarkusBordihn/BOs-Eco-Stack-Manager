@@ -1,0 +1,7 @@
+{
+  "type": "minecraft:function",
+  "function": "eco_stack_manager:stale_orb_is_removed_once_it_reaches_the_stale_age",
+  "environment": "minecraft:default",
+  "structure": "eco_stack_manager:gametest.3x3x3",
+  "max_ticks": 100
+}

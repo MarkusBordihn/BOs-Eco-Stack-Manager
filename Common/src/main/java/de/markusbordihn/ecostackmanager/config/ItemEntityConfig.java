@@ -19,27 +19,63 @@
 
 package de.markusbordihn.ecostackmanager.config;
 
-import de.markusbordihn.ecostackmanager.Constants;
 import java.io.File;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
-import org.apache.logging.log4j.LogManager;
-import org.apache.logging.log4j.Logger;
+import java.util.stream.Collectors;
 
 public class ItemEntityConfig extends Config {
 
   public static final String CONFIG_FILE_NAME = "item_entity.cfg";
   public static final String CONFIG_FILE_HEADER = "Item Entity Configuration";
-  private static final Logger log = LogManager.getLogger(Constants.LOG_NAME);
-  public static Set<String> allowList = Set.of();
-  public static Set<String> denyList = Set.of("minecraft:diamond", "minecraft:diamond_block");
+  public static final int NEVER_DESPAWN_SECONDS = -1;
+  public static final int VANILLA_DESPAWN_SECONDS = 300;
+
+  private static final int TICKS_PER_SECOND = 20;
+
+  // ItemEntity stores "Age" as a short and treats Short.MIN_VALUE as an unlimited lifetime.
+  public static final int MAX_DESPAWN_SECONDS =
+      (VANILLA_DESPAWN_SECONDS * TICKS_PER_SECOND - (Short.MIN_VALUE + 1)) / TICKS_PER_SECOND;
+
+  public static List<ResourcePattern> allowList = List.of();
+  public static List<ResourcePattern> denyList =
+      ResourcePattern.parseAll(
+          List.of(
+              "minecraft:ancient_debris",
+              "minecraft:beacon",
+              "minecraft:diamond",
+              "minecraft:diamond_block",
+              "minecraft:dragon_egg",
+              "minecraft:elytra",
+              "minecraft:enchanted_golden_apple",
+              "minecraft:nether_star",
+              "minecraft:netherite_block",
+              "minecraft:netherite_ingot",
+              "minecraft:netherite_scrap",
+              "minecraft:totem_of_undying"));
+  public static List<ResourcePattern> dimensionDenyList = List.of();
+  public static Map<ResourcePattern, Integer> despawnSeconds = Map.of();
+  public static boolean protectDeathDrops = true;
+  public static int deathDropDespawnSeconds = VANILLA_DESPAWN_SECONDS;
 
   public static int collectRadius = 3;
   public static int maxNumberOfItemsPerWorld = 128;
   public static int maxNumberOfItemsPerType = 32;
   public static int maxStackSize = 64;
   public static boolean movePositionToLastDrop = false;
+  public static boolean oversizedStacks = false;
+  public static int maxOversizedCount = 4096;
   public static int verificationCycle = 64;
+
+  private static final int VANILLA_MAX_STACK_SIZE = 64;
+  private static final int MIN_OVERSIZED_COUNT = 64;
+  private static final int MAX_OVERSIZED_COUNT = 100000;
+  private static final int MAX_VERIFICATION_CYCLE = 1000;
 
   public static void registerConfig() {
     registerConfigFile(CONFIG_FILE_NAME, CONFIG_FILE_HEADER);
@@ -51,78 +87,99 @@ public class ItemEntityConfig extends Config {
     Properties properties = readConfigFile(configFile);
     Properties unmodifiedProperties = (Properties) properties.clone();
 
-    // Config entries with validation
     allowList = parseConfigValue(properties, "allow_list", allowList);
     denyList = parseConfigValue(properties, "deny_list", denyList);
+    dimensionDenyList = parseConfigValue(properties, "dimension_deny_list", dimensionDenyList);
+    despawnSeconds = parseDespawnSeconds(properties, "despawn_seconds", despawnSeconds);
+    protectDeathDrops = parseConfigValue(properties, "protect_death_drops", protectDeathDrops);
+    deathDropDespawnSeconds =
+        validateDespawnSeconds(
+            "death_drop_despawn_seconds",
+            parseConfigValue(properties, "death_drop_despawn_seconds", deathDropDespawnSeconds),
+            deathDropDespawnSeconds);
 
     collectRadius = validateAndParseRadius(properties, "collect_radius", collectRadius);
     maxNumberOfItemsPerWorld =
-        validateAndParsePositiveInteger(
-            properties, "max_number_of_items_per_world", maxNumberOfItemsPerWorld);
+        parseIntInRange(
+            properties,
+            "max_number_of_items_per_world",
+            maxNumberOfItemsPerWorld,
+            0,
+            Integer.MAX_VALUE);
     maxNumberOfItemsPerType =
-        validateAndParsePositiveInteger(
-            properties, "max_number_of_items_per_type", maxNumberOfItemsPerType);
-    maxStackSize = validateAndParseStackSize(properties, "max_stack_size", maxStackSize);
+        parseIntInRange(
+            properties,
+            "max_number_of_items_per_type",
+            maxNumberOfItemsPerType,
+            0,
+            Integer.MAX_VALUE);
+    maxStackSize =
+        parseIntInRange(properties, "max_stack_size", maxStackSize, 1, VANILLA_MAX_STACK_SIZE);
     movePositionToLastDrop =
         parseConfigValue(properties, "move_position_to_last_drop", movePositionToLastDrop);
+    oversizedStacks = parseConfigValue(properties, "oversized_stacks", oversizedStacks);
+    maxOversizedCount =
+        parseIntInRange(
+            properties,
+            "max_oversized_count",
+            maxOversizedCount,
+            MIN_OVERSIZED_COUNT,
+            MAX_OVERSIZED_COUNT);
     verificationCycle =
-        validateAndParseVerificationCycle(properties, "verification_cycle", verificationCycle);
+        parseIntInRange(
+            properties, "verification_cycle", verificationCycle, 1, MAX_VERIFICATION_CYCLE);
 
-    // Update config file if needed
     updateConfigFileIfChanged(configFile, CONFIG_FILE_HEADER, properties, unmodifiedProperties);
   }
 
-  private static int validateAndParseRadius(Properties properties, String key, int defaultValue) {
-    int value = parseConfigValue(properties, key, defaultValue);
-    if (value < 0) {
-      log.warn("Invalid collect_radius value: {}. Using default: {}", value, defaultValue);
+  static Map<ResourcePattern, Integer> parseDespawnSeconds(
+      Properties properties, String key, Map<ResourcePattern, Integer> defaultValue) {
+    Set<String> defaultEntries =
+        defaultValue.entrySet().stream()
+            .map(entry -> entry.getKey().entry() + '=' + entry.getValue())
+            .collect(Collectors.toCollection(LinkedHashSet::new));
+    Map<ResourcePattern, Integer> result = new LinkedHashMap<>();
+    for (String entry : parseConfigValue(properties, key, defaultEntries)) {
+      int separatorIndex = entry.lastIndexOf('=');
+      if (separatorIndex <= 0) {
+        log.warn("Ignoring {} entry '{}' without '=<seconds>'", key, entry);
+        continue;
+      }
+
+      String secondsValue = entry.substring(separatorIndex + 1).trim();
+      int seconds;
+      try {
+        seconds = Integer.parseInt(secondsValue);
+      } catch (NumberFormatException e) {
+        log.warn("Ignoring {} entry '{}' with invalid seconds '{}'", key, entry, secondsValue);
+        continue;
+      }
+      if (seconds < NEVER_DESPAWN_SECONDS) {
+        log.warn("Ignoring {} entry '{}' with negative seconds", key, entry);
+        continue;
+      }
+
+      int validatedSeconds = validateDespawnSeconds(key, seconds, NEVER_DESPAWN_SECONDS);
+      ResourcePattern.parse(entry.substring(0, separatorIndex).trim())
+          .ifPresent(resourcePattern -> result.put(resourcePattern, validatedSeconds));
+    }
+    return Collections.unmodifiableMap(result);
+  }
+
+  private static int validateDespawnSeconds(String key, int seconds, int defaultValue) {
+    if (seconds < NEVER_DESPAWN_SECONDS) {
+      log.warn("Invalid {} value: {}. Using: {}", key, seconds, defaultValue);
       return defaultValue;
     }
-    if (value > 64) {
+    if (seconds > MAX_DESPAWN_SECONDS) {
       log.warn(
-          "Collect_radius value too large ({}), capping at 64 to prevent performance issues",
-          value);
-      return 64;
+          "{} value too large ({}), capping at {} or use {} for never",
+          key,
+          seconds,
+          MAX_DESPAWN_SECONDS,
+          NEVER_DESPAWN_SECONDS);
+      return MAX_DESPAWN_SECONDS;
     }
-    return value;
-  }
-
-  private static int validateAndParsePositiveInteger(
-      Properties properties, String key, int defaultValue) {
-    int value = parseConfigValue(properties, key, defaultValue);
-    if (value < 0) {
-      log.warn("Invalid {} value: {}. Using default: {}", key, value, defaultValue);
-      return defaultValue;
-    }
-    return value;
-  }
-
-  private static int validateAndParseStackSize(
-      Properties properties, String key, int defaultValue) {
-    int value = parseConfigValue(properties, key, defaultValue);
-    if (value < 1) {
-      log.warn("Invalid max_stack_size value: {}. Using default: {}", value, defaultValue);
-      return defaultValue;
-    }
-    if (value > 64) {
-      log.warn(
-          "Max_stack_size value too large ({}), capping at 64 to match Minecraft limits", value);
-      return 64;
-    }
-    return value;
-  }
-
-  private static int validateAndParseVerificationCycle(
-      Properties properties, String key, int defaultValue) {
-    int value = parseConfigValue(properties, key, defaultValue);
-    if (value < 1) {
-      log.warn("Invalid verification_cycle value: {}. Using default: {}", value, defaultValue);
-      return defaultValue;
-    }
-    if (value > 1000) {
-      log.warn("Verification_cycle value too large ({}), capping at 1000 for performance", value);
-      return 1000;
-    }
-    return value;
+    return seconds;
   }
 }

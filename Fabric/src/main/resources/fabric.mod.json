@@ -22,7 +22,9 @@
       "de.markusbordihn.ecostackmanager.EcoStackManagerClient"
     ]
   },
-  "mixins": [],
+  "mixins": [
+    "eco_stack_manager.mixins.json"
+  ],
   "depends": {
     "fabricloader": ">=0.16",
     "fabric": "*",

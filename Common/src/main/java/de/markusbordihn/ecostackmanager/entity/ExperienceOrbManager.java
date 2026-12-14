@@ -20,10 +20,12 @@
 package de.markusbordihn.ecostackmanager.entity;
 
 import de.markusbordihn.ecostackmanager.Constants;
+import de.markusbordihn.ecostackmanager.accessor.ExperienceOrbAccessor;
 import de.markusbordihn.ecostackmanager.config.ExperienceOrbConfig;
-import de.markusbordihn.ecostackmanager.utils.ReflectionUtils;
-import java.util.HashSet;
+import de.markusbordihn.ecostackmanager.config.ResourcePattern;
+import java.util.ArrayList;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -36,23 +38,80 @@ public class ExperienceOrbManager {
 
   private static final Logger log = LogManager.getLogger(Constants.LOG_NAME);
 
+  // Vanilla ExperienceOrb#addAdditionalSaveData stores "Value" as a short, larger values wrap.
+  private static final int MAX_SAVED_EXPERIENCE_VALUE = Short.MAX_VALUE;
+
+  public static final int STALE_ORB_CHECK_INTERVAL_TICKS = 200;
+  private static final int TICKS_PER_SECOND = 20;
+  private static final int REMOVED_ORB_CLEANUP_INTERVAL = 50;
+
   private static final Map<String, Set<ExperienceOrb>> levelExperienceOrbMap =
       new ConcurrentHashMap<>();
 
-  private static boolean raiseExpectationErrorOnce = true;
+  private static int ticksSinceStaleOrbCheck = 0;
 
   private ExperienceOrbManager() {}
 
+  public static void handleServerStopping() {
+    levelExperienceOrbMap.clear();
+    ticksSinceStaleOrbCheck = 0;
+  }
+
+  public static void handleServerTick() {
+    if (++ticksSinceStaleOrbCheck < STALE_ORB_CHECK_INTERVAL_TICKS) {
+      return;
+    }
+
+    ticksSinceStaleOrbCheck = 0;
+    if (ExperienceOrbConfig.removeStaleOrbs) {
+      removeStaleExperienceOrbs();
+    }
+  }
+
+  public static int removeStaleExperienceOrbs() {
+    cleanupRemovedExperienceOrbs();
+    List<ExperienceOrb> staleExperienceOrbs = new ArrayList<>();
+    for (Set<ExperienceOrb> experienceOrbs : levelExperienceOrbMap.values()) {
+      for (ExperienceOrb experienceOrb : experienceOrbs) {
+        if (isStale(experienceOrb)) {
+          staleExperienceOrbs.add(experienceOrb);
+        }
+      }
+    }
+
+    for (ExperienceOrb staleExperienceOrb : staleExperienceOrbs) {
+      log.debug(
+          "[Removed Stale Experience Orb] {} with {} xp after {} ticks.",
+          staleExperienceOrb,
+          staleExperienceOrb.getValue(),
+          staleExperienceOrb.tickCount);
+      staleExperienceOrb.discard();
+    }
+    return staleExperienceOrbs.size();
+  }
+
+  // Entity#tickCount is not saved, so the stale age restarts after a chunk reload.
+  private static boolean isStale(ExperienceOrb experienceOrb) {
+    return experienceOrb.tickCount >= ExperienceOrbConfig.staleOrbAgeSeconds * TICKS_PER_SECOND;
+  }
+
+  public static int getTrackedExperienceOrbCount(ServerLevel serverLevel) {
+    Set<ExperienceOrb> experienceOrbs =
+        levelExperienceOrbMap.get(serverLevel.dimension().identifier().toString());
+    return experienceOrbs == null ? 0 : experienceOrbs.size();
+  }
+
   public static boolean handleExperienceOrbJoinWorldEvent(
       ExperienceOrb experienceOrb, ServerLevel serverLevel) {
-
-    // Check if experience orb is already removed.
     if (experienceOrb.isRemoved()) {
       return false;
     }
 
-    // Get world name and ignore orb if it has 0 xp.
     String levelName = serverLevel.dimension().identifier().toString();
+    if (ResourcePattern.matchesAny(ExperienceOrbConfig.dimensionDenyList, levelName)) {
+      return false;
+    }
+
     if (experienceOrb.getValue() <= 0) {
       log.debug(
           "[Removed Ghost Experience Orb] {} with {} xp from {}.",
@@ -61,26 +120,24 @@ public class ExperienceOrbManager {
           levelName);
       experienceOrb.discard();
       return true;
-    } else {
-      log.debug(
-          "Experience Orb {} with {} xp joined {}.",
-          experienceOrb,
-          experienceOrb.getValue(),
-          levelName);
     }
 
-    // Handle experience orb merge, if radius is set.
+    log.debug(
+        "Experience Orb {} with {} xp joined {}.",
+        experienceOrb,
+        experienceOrb.getValue(),
+        levelName);
+
     if (ExperienceOrbConfig.collectRadius > 0) {
       return handleExperienceOrbMerge(experienceOrb, levelName);
     }
 
+    trackExperienceOrb(experienceOrb, levelName);
     return false;
   }
 
   public static void handleExperienceOrbLeaveWorldEvent(
       ExperienceOrb experienceOrb, ServerLevel serverLevel) {
-
-    // Get level name and start processing of data
     String levelName = serverLevel.dimension().identifier().toString();
     log.debug(
         "Experience Orb {} with {} xp left {}.",
@@ -88,114 +145,67 @@ public class ExperienceOrbManager {
         experienceOrb.getValue(),
         levelName);
 
-    // Remove item from level type map.
     Set<ExperienceOrb> experienceOrbWorldEntities = levelExperienceOrbMap.get(levelName);
     if (experienceOrbWorldEntities != null) {
       experienceOrbWorldEntities.remove(experienceOrb);
     }
   }
 
-  public static boolean handleExperienceOrbMerge(ExperienceOrb experienceOrb, String levelName) {
-    levelExperienceOrbMap.computeIfAbsent(levelName, k -> new LinkedHashSet<>());
+  private static boolean handleExperienceOrbMerge(ExperienceOrb experienceOrb, String levelName) {
     Set<ExperienceOrb> experienceOrbWorldEntities = levelExperienceOrbMap.get(levelName);
-
-    // Early exit if no experience orbs are available.
-    if (experienceOrbWorldEntities.isEmpty()) {
-      experienceOrbWorldEntities.add(experienceOrb);
-      return false;
-    }
-
-    // Get basic information about the experience orb and the surrounding area.
-    double x = experienceOrb.getX();
-    double y = experienceOrb.getY();
-    double z = experienceOrb.getZ();
-    int xStart = (int) x - ExperienceOrbConfig.collectRadius;
-    int yStart = (int) y - ExperienceOrbConfig.collectRadius;
-    int zStart = (int) z - ExperienceOrbConfig.collectRadius;
-    int xEnd = (int) x + ExperienceOrbConfig.collectRadius;
-    int yEnd = (int) y + ExperienceOrbConfig.collectRadius;
-    int zEnd = (int) z + ExperienceOrbConfig.collectRadius;
-
-    // Compare information with known items - use defensive copy to prevent concurrent modification
-    for (ExperienceOrb existingExperienceOrb : new HashSet<>(experienceOrbWorldEntities)) {
-      // Add safety check during iteration
-      if (existingExperienceOrb == null || existingExperienceOrb.isRemoved()) {
-        continue;
-      }
-
-      if (shouldMerge(
-          experienceOrb, existingExperienceOrb, xStart, yStart, zStart, xEnd, yEnd, zEnd)) {
-        mergeExperienceOrbs(experienceOrb, existingExperienceOrb, x, y, z);
-        return true;
+    if (experienceOrbWorldEntities != null) {
+      for (ExperienceOrb existingExperienceOrb : experienceOrbWorldEntities) {
+        if (shouldMerge(experienceOrb, existingExperienceOrb)
+            && mergeExperienceOrbs(experienceOrb, existingExperienceOrb)) {
+          return true;
+        }
       }
     }
 
+    trackExperienceOrb(experienceOrb, levelName);
+    return false;
+  }
+
+  private static void trackExperienceOrb(ExperienceOrb experienceOrb, String levelName) {
+    Set<ExperienceOrb> experienceOrbWorldEntities =
+        levelExperienceOrbMap.computeIfAbsent(levelName, worldName -> new LinkedHashSet<>());
     experienceOrbWorldEntities.add(experienceOrb);
 
-    // Periodic cleanup to prevent memory leaks
-    if (experienceOrbWorldEntities.size() % 50 == 0) {
+    if (experienceOrbWorldEntities.size() % REMOVED_ORB_CLEANUP_INTERVAL == 0) {
       cleanupRemovedExperienceOrbs();
     }
-
-    return false;
   }
 
   private static void cleanupRemovedExperienceOrbs() {
     for (Set<ExperienceOrb> experienceOrbs : levelExperienceOrbMap.values()) {
-      experienceOrbs.removeIf(orb -> orb == null || orb.isRemoved());
+      experienceOrbs.removeIf(ExperienceOrb::isRemoved);
     }
 
-    // Remove empty sets to prevent memory leaks
     levelExperienceOrbMap.entrySet().removeIf(entry -> entry.getValue().isEmpty());
   }
 
   private static boolean shouldMerge(
       final ExperienceOrb experienceOrb,
-      final ExperienceOrb existingExperienceOrb,
-      final int xStart,
-      final int yStart,
-      final int zStart,
-      final int xEnd,
-      final int yEnd,
-      final int zEnd) {
-    // Add defensive null checks to prevent issues with removed entities
-    if (existingExperienceOrb == null || existingExperienceOrb.isRemoved()) {
-      return false;
-    }
-
+      final ExperienceOrb existingExperienceOrb) {
+    double collectRadius = ExperienceOrbConfig.collectRadius;
     return experienceOrb.getId() != existingExperienceOrb.getId()
-        && experienceOrb.isAlive()
-        && existingExperienceOrb.isAlive()
-        && xStart < existingExperienceOrb.getX()
-        && existingExperienceOrb.getX() < xEnd
-        && yStart < existingExperienceOrb.getY()
-        && existingExperienceOrb.getY() < yEnd
-        && zStart < existingExperienceOrb.getZ()
-        && existingExperienceOrb.getZ() < zEnd;
+        && !existingExperienceOrb.isRemoved()
+        && Math.abs(existingExperienceOrb.getX() - experienceOrb.getX()) <= collectRadius
+        && Math.abs(existingExperienceOrb.getY() - experienceOrb.getY()) <= collectRadius
+        && Math.abs(existingExperienceOrb.getZ() - experienceOrb.getZ()) <= collectRadius;
   }
 
-  private static void mergeExperienceOrbs(
-      ExperienceOrb experienceOrb,
-      ExperienceOrb existingExperienceOrb,
-      final double x,
-      final double y,
-      final double z) {
-    // Additional safety checks before merging
-    if (experienceOrb == null
-        || existingExperienceOrb == null
-        || experienceOrb.isRemoved()
-        || existingExperienceOrb.isRemoved()) {
-      log.warn("Attempted to merge removed or null experience orbs");
-      return;
-    }
-
-    // Combine experience orb values.
-    int newExperienceValue = existingExperienceOrb.getValue() + experienceOrb.getValue();
-
-    // Validate the new experience value to prevent overflow or invalid values
-    if (newExperienceValue <= 0 || newExperienceValue < existingExperienceOrb.getValue()) {
-      log.warn("Invalid experience value after merge: {} (overflow detected)", newExperienceValue);
-      return;
+  private static boolean mergeExperienceOrbs(
+      ExperienceOrb experienceOrb, ExperienceOrb existingExperienceOrb) {
+    long newExperienceValue =
+        getTotalExperienceValue(existingExperienceOrb) + getTotalExperienceValue(experienceOrb);
+    if (newExperienceValue > MAX_SAVED_EXPERIENCE_VALUE) {
+      log.debug(
+          "[Skip Experience Orb Merge] {} with {} would exceed {} xp.",
+          experienceOrb,
+          existingExperienceOrb,
+          MAX_SAVED_EXPERIENCE_VALUE);
+      return false;
     }
 
     log.debug(
@@ -203,38 +213,29 @@ public class ExperienceOrbManager {
         experienceOrb,
         existingExperienceOrb,
         newExperienceValue);
+    ExperienceOrbAccessor existingExperienceOrbAccessor =
+        (ExperienceOrbAccessor) existingExperienceOrb;
+    existingExperienceOrbAccessor.setExperienceValue((int) newExperienceValue);
+    existingExperienceOrbAccessor.setCount(1);
+    existingExperienceOrbAccessor.setAge(
+        Math.min(
+            existingExperienceOrbAccessor.getAge(),
+            ((ExperienceOrbAccessor) experienceOrb).getAge()));
+    experienceOrb.getTags().forEach(existingExperienceOrb::addTag);
+    experienceOrb.discard();
 
-    // Merge experience orbs values and check if it was successful.
-    if (ReflectionUtils.invokeIntMethod(
-        existingExperienceOrb,
-        new String[] {"setValue", "method_66666", "value", "m_384304_"},
-        newExperienceValue)) {
-
-      // Discard experience orb if merge was successful, before moving the existing experience orb.
-      if (!experienceOrb.isRemoved()) {
-        experienceOrb.discard();
-      }
-
-      // Move existing experience orb to the new location, but adjust the z position.
-      if (ExperienceOrbConfig.movePositionToLastDrop) {
-        existingExperienceOrb.setPos(
-            x, existingExperienceOrb.getY() + ((y - existingExperienceOrb.getY()) / 4), z);
-      }
-
-    } else {
-      // Move experience orb closer to existing experience orb, if merge was not successful.
-      if (raiseExpectationErrorOnce) {
-        log.error(
-            "Reflection failed: Unable to merge experience orbs {} with {} and {} xp.",
-            experienceOrb,
-            existingExperienceOrb,
-            newExperienceValue);
-        raiseExpectationErrorOnce = false;
-      }
-      experienceOrb.setPos(
-          existingExperienceOrb.getBlockX(),
-          existingExperienceOrb.getBlockY(),
-          existingExperienceOrb.getBlockZ());
+    if (ExperienceOrbConfig.movePositionToLastDrop) {
+      existingExperienceOrb.snapTo(
+          experienceOrb.getX(),
+          existingExperienceOrb.getY() + ((experienceOrb.getY() - existingExperienceOrb.getY()) / 4),
+          experienceOrb.getZ());
     }
+
+    return true;
+  }
+
+  // Vanilla ExperienceOrb#playerTouch grants the value once per count, so merge value * count.
+  private static long getTotalExperienceValue(ExperienceOrb experienceOrb) {
+    return (long) experienceOrb.getValue() * ((ExperienceOrbAccessor) experienceOrb).getCount();
   }
 }

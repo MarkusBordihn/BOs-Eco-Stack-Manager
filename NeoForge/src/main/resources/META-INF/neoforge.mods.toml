@@ -13,6 +13,9 @@ credits = ""
 authors = "Markus Bordihn"
 description = '''Eco Stack Manager helps optimize Minecraft servers by managing and cleaning up item stacks, XP orbs and user inventories.'''
 
+[[mixins]]
+config = "eco_stack_manager.mixins.json"
+
 [[dependencies.eco_stack_manager]]
 modId = "neoforge"
 type = "required"

@@ -21,7 +21,11 @@ package de.markusbordihn.ecostackmanager.commands.manager;
 
 import com.mojang.brigadier.CommandDispatcher;
 import de.markusbordihn.ecostackmanager.Constants;
+import de.markusbordihn.ecostackmanager.server.commands.CollectCommand;
+import de.markusbordihn.ecostackmanager.server.commands.CompactCommand;
 import de.markusbordihn.ecostackmanager.server.commands.DebugCommand;
+import de.markusbordihn.ecostackmanager.server.commands.ReloadCommand;
+import de.markusbordihn.ecostackmanager.server.commands.StatsCommand;
 import net.minecraft.commands.CommandBuildContext;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
@@ -43,6 +47,11 @@ public class CommandManager {
         Constants.MOD_COMMAND,
         Constants.MOD_NAME);
     commandDispatcher.register(
-        Commands.literal(Constants.MOD_COMMAND).then(DebugCommand.register()));
+        Commands.literal(Constants.MOD_COMMAND)
+            .then(CollectCommand.register())
+            .then(CompactCommand.register())
+            .then(DebugCommand.register())
+            .then(ReloadCommand.register())
+            .then(StatsCommand.register()));
   }
 }
