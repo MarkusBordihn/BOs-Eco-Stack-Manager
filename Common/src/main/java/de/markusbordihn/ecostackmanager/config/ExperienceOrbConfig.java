@@ -20,14 +20,21 @@
 package de.markusbordihn.ecostackmanager.config;
 
 import java.io.File;
+import java.util.List;
 import java.util.Properties;
 
 public class ExperienceOrbConfig extends Config {
   public static final String CONFIG_FILE_NAME = "experience_orb.cfg";
   public static final String CONFIG_FILE_HEADER = "Experience Orb Configuration";
 
+  private static final int TICKS_PER_SECOND = 20;
+  private static final int MAX_STALE_ORB_AGE_SECONDS = Integer.MAX_VALUE / TICKS_PER_SECOND;
+
   public static int collectRadius = 4;
   public static boolean movePositionToLastDrop = false;
+  public static List<ResourcePattern> dimensionDenyList = List.of();
+  public static boolean removeStaleOrbs = true;
+  public static int staleOrbAgeSeconds = 6000;
 
   public static void registerConfig() {
     registerConfigFile(CONFIG_FILE_NAME, CONFIG_FILE_HEADER);
@@ -39,12 +46,28 @@ public class ExperienceOrbConfig extends Config {
     Properties properties = readConfigFile(configFile);
     Properties unmodifiedProperties = (Properties) properties.clone();
 
-    // Config entries
-    collectRadius = parseConfigValue(properties, "collect_radius", collectRadius);
+    collectRadius = validateAndParseRadius(properties, "collect_radius", collectRadius);
     movePositionToLastDrop =
         parseConfigValue(properties, "move_position_to_last_drop", movePositionToLastDrop);
+    dimensionDenyList = parseConfigValue(properties, "dimension_deny_list", dimensionDenyList);
+    removeStaleOrbs = parseConfigValue(properties, "remove_stale_orbs", removeStaleOrbs);
+    staleOrbAgeSeconds =
+        validateAndParseStaleOrbAge(properties, "stale_orb_age_seconds", staleOrbAgeSeconds);
 
-    // Update config file if needed
     updateConfigFileIfChanged(configFile, CONFIG_FILE_HEADER, properties, unmodifiedProperties);
+  }
+
+  private static int validateAndParseStaleOrbAge(
+      Properties properties, String key, int defaultValue) {
+    int value = parseConfigValue(properties, key, defaultValue);
+    if (value < ItemEntityConfig.VANILLA_DESPAWN_SECONDS) {
+      log.warn(
+          "Invalid {} value: {}. Using vanilla despawn time: {}",
+          key,
+          value,
+          ItemEntityConfig.VANILLA_DESPAWN_SECONDS);
+      return ItemEntityConfig.VANILLA_DESPAWN_SECONDS;
+    }
+    return Math.min(value, MAX_STALE_ORB_AGE_SECONDS);
   }
 }

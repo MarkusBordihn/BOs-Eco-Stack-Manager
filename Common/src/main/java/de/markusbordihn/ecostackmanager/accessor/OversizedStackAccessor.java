@@ -1,5 +1,5 @@
 /*
- * Copyright 2024 Markus Bordihn
+ * Copyright 2026 Markus Bordihn
  *
  * Permission is hereby granted, free of charge, to any person obtaining a copy of this software and
  * associated documentation files (the "Software"), to deal in the Software without restriction,
@@ -17,28 +17,17 @@
  * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
  */
 
-package de.markusbordihn.ecostackmanager.gametest;
+package de.markusbordihn.ecostackmanager.accessor;
 
-import de.markusbordihn.ecostackmanager.Constants;
-import net.minecraft.gametest.framework.GameTestHelper;
-import org.apache.logging.log4j.LogManager;
-import org.apache.logging.log4j.Logger;
+import net.minecraft.world.item.ItemStack;
 
-public class GameTestHelpers {
+public interface OversizedStackAccessor {
 
-  private static final Logger log = LogManager.getLogger(Constants.LOG_NAME);
+  int ecostackmanager$getReserveCount();
 
-  private GameTestHelpers() {}
+  ItemStack ecostackmanager$getReserveItem();
 
-  public static void assertTrue(GameTestHelper helper, String message, boolean condition) {
-    if (condition) {
-      helper.succeed();
-    } else {
-      helper.fail(message);
-    }
-  }
+  void ecostackmanager$setReserve(ItemStack reserveItem, int reserveCount);
 
-  public static void assertNotNull(GameTestHelper helper, String message, Object object) {
-    assertTrue(helper, message, object != null);
-  }
+  boolean ecostackmanager$hasExpired();
 }

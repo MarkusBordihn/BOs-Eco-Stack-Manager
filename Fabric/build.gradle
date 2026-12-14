@@ -1,7 +1,7 @@
 plugins {
   id 'fabric-loom' version '1.9-SNAPSHOT'
   id 'maven-publish'
-  id 'com.matthewprenger.cursegradle' version '1.4.0'
+  id 'net.darkhax.curseforgegradle' version '1.1.28'
   id 'nu.studer.credentials' version '3.0'
   id "com.modrinth.minotaur" version "2.+"
 }
@@ -16,6 +16,15 @@ dependencies {
   modImplementation "net.fabricmc:fabric-loader:${fabric_loader_version}"
   modImplementation "net.fabricmc.fabric-api:fabric-api:${fabric_version}"
   implementation project(":Common")
+}
+
+sourceSets {
+  gametest {
+    java.srcDir project(":Common").file('src/gametest/java')
+    resources.srcDir project(":Common").file('src/gametest/resources')
+    compileClasspath += sourceSets.main.compileClasspath + sourceSets.main.output
+    runtimeClasspath += sourceSets.main.runtimeClasspath + sourceSets.main.output
+  }
 }
 
 loom {
@@ -44,7 +53,14 @@ loom {
       server()
       name "Game Test"
       vmArg "-Dfabric-api.gametest"
+      source(sourceSets.gametest)
     }
+  }
+}
+
+tasks.withType(net.fabricmc.loom.task.AbstractRunTask).configureEach {
+  javaLauncher = javaToolchains.launcherFor {
+    languageVersion = JavaLanguageVersion.of(21)
   }
 }
 
@@ -57,7 +73,7 @@ processResources {
   }
 }
 
-tasks.withType(JavaCompile).configureEach {
+tasks.withType(JavaCompile).matching { it.name != 'compileGametestJava' }.configureEach {
   source(project(":Common").sourceSets.main.allSource)
 }
 
@@ -72,24 +88,22 @@ publishing {
   }
 }
 
-curseforge {
-  apiKey = "${credentials.forKey('curseforge_api_token')}"
-  project {
-    id = "${project.curseforge_project_id}"
-    changelog = rootProject.file("CHANGELOG.md")
-    changelogType = 'markdown'
-    releaseType = "${project.curseforge_release_type}"
-    addGameVersion("${project.minecraft_version}")
-    addGameVersion("Fabric")
-    addGameVersion("Quilt")
-    mainArtifact(remapJar) {
-      relations {
-        requiredDependency 'fabric-api'
-      }
-    }
-  }
-  options {
-    forgeGradleIntegration = false
+// CurseForge Publishing
+if (project.hasProperty('curseforge_project_id') && project.curseforge_project_id) {
+  tasks.register('curseforge', net.darkhax.curseforgegradle.TaskPublishCurseForge) {
+    group = 'publishing'
+    description = 'Uploads to CurseForge'
+    apiToken = "${credentials.forKey('curseforge_api_token')}"
+
+    def mainFile = upload(project.curseforge_project_id, remapJar)
+    mainFile.changelogType = 'markdown'
+    mainFile.changelog = rootProject.file("CHANGELOG.md").text
+    mainFile.releaseType = "${project.curseforge_release_type}"
+    mainFile.addEnvironment("Client", "Server")
+    mainFile.addModLoader('Fabric')
+    mainFile.addModLoader('Quilt')
+    mainFile.addRequirement('fabric-api')
+    mainFile.addGameVersion("${project.minecraft_version}")
   }
 }
 

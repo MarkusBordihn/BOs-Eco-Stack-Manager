@@ -1,0 +1,15 @@
+modLoader = "javafml"
+loaderVersion = "[0,)"
+license = "MIT"
+
+[[mods]]
+modId = "eco_stack_manager_gametest"
+version = "1"
+displayName = "Eco Stack Manager Game Tests"
+
+[[dependencies.eco_stack_manager_gametest]]
+modId = "eco_stack_manager"
+mandatory = true
+versionRange = "[0,)"
+ordering = "AFTER"
+side = "BOTH"

@@ -1,5 +1,5 @@
 /*
- * Copyright 2024 Markus Bordihn
+ * Copyright 2026 Markus Bordihn
  *
  * Permission is hereby granted, free of charge, to any person obtaining a copy of this software and
  * associated documentation files (the "Software"), to deal in the Software without restriction,
@@ -17,31 +17,17 @@
  * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
  */
 
-package de.markusbordihn.ecostackmanager.utils;
+package de.markusbordihn.ecostackmanager.accessor;
 
-import java.lang.reflect.Field;
+public interface ExperienceOrbAccessor {
 
-public class ReflectionUtils {
+  void setValue(int value);
 
-  private ReflectionUtils() {}
+  int getCount();
 
-  public static boolean changeIntValueField(Object object, String[] fieldNames, int value) {
-    for (String fieldName : fieldNames) {
-      if (changeIntValueField(object, fieldName, value)) {
-        return true;
-      }
-    }
-    return false;
-  }
+  void setCount(int count);
 
-  public static boolean changeIntValueField(Object object, String fieldName, int value) {
-    try {
-      Field field = object.getClass().getDeclaredField(fieldName);
-      field.setAccessible(true);
-      field.setInt(object, value);
-      return true;
-    } catch (NoSuchFieldException | IllegalAccessException e) {
-      return false;
-    }
-  }
+  int getAge();
+
+  void setAge(int age);
 }

@@ -1,0 +1,17 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "de.markusbordihn.ecostackmanager.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "refmap": "eco_stack_manager.refmap.json",
+  "mixins": [
+    "ExperienceOrbAccessorMixin",
+    "ItemEntityAccessorMixin",
+    "ItemEntityOversizedStackMixin"
+  ],
+  "client": [],
+  "server": [],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}
