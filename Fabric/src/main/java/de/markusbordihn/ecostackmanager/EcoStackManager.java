@@ -26,7 +26,7 @@ import de.markusbordihn.ecostackmanager.entity.EntityWorldEvents;
 import de.markusbordihn.ecostackmanager.mods.AdditionalModsMessages;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
-import net.fabricmc.loader.impl.FabricLoaderImpl;
+import net.fabricmc.loader.api.FabricLoader;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
@@ -38,7 +38,7 @@ public class EcoStackManager implements ModInitializer {
 
   @Override
   public void onInitialize() {
-    FabricLoaderImpl fabricLoader = FabricLoaderImpl.INSTANCE;
+    FabricLoader fabricLoader = FabricLoader.getInstance();
     Constants.GAME_DIR = fabricLoader.getGameDir().toFile();
     log.info("Initializing {} (Fabric) with {} ...", Constants.MOD_NAME, Constants.GAME_DIR);
 
@@ -46,7 +46,7 @@ public class EcoStackManager implements ModInitializer {
     Config.register();
 
     log.info("{} Debug Manager ...", Constants.LOG_REGISTER_PREFIX);
-    if (System.getProperty("fabric.development") != null) {
+    if (fabricLoader.isDevelopmentEnvironment()) {
       DebugManager.setDevelopmentEnvironment(true);
     }
     DebugManager.checkForDebugLogging(Constants.LOG_NAME);

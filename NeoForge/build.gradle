@@ -1,6 +1,6 @@
 plugins {
-  id 'net.neoforged.moddev' version '2.0.126'
-  id 'net.darkhax.curseforgegradle' version '1.1.28'
+  id 'net.neoforged.moddev' version '2.0.141'
+  id 'net.darkhax.curseforgegradle' version '1.2.30'
   id 'nu.studer.credentials' version '3.0'
   id "com.modrinth.minotaur" version "2.+"
 }
@@ -9,8 +9,25 @@ base {
   archivesName = "${mod_id}-neoforge-${minecraft_version}"
 }
 
+sourceSets {
+  gametest {
+    java.srcDir project(":Common").file('src/gametest/java')
+    resources.srcDir project(":Common").file('src/gametest/resources')
+    compileClasspath += sourceSets.main.output
+    runtimeClasspath += sourceSets.main.output
+  }
+}
+
+configurations {
+  gametestCompileOnly.extendsFrom compileOnly
+  gametestImplementation.extendsFrom implementation
+  gametestRuntimeOnly.extendsFrom runtimeOnly
+}
+
 neoForge {
   version = project.neoforge_version
+
+  addModdingDependenciesTo sourceSets.gametest
 
   accessTransformers {
     file('src/main/resources/META-INF/accesstransformer.cfg')
@@ -29,7 +46,7 @@ neoForge {
 
     client2 {
       client()
-      gameDirectory = project.file('runs/client2')
+      gameDirectory = project.file('run/client2')
       programArguments.addAll '--username', 'guest_player'
     }
 
@@ -41,7 +58,9 @@ neoForge {
 
     gameTestServer {
       type = 'gameTestServer'
+      sourceSet = sourceSets.gametest
       systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
+      programArguments.addAll '--tests', "${project.mod_id}:*"
     }
   }
 
@@ -49,8 +68,19 @@ neoForge {
     "${project.mod_id}" {
       sourceSet sourceSets.main
     }
+    "${project.mod_id}_gametest" {
+      sourceSet sourceSets.gametest
+    }
   }
 
+}
+
+neoForge.runs.configureEach { run ->
+  if (run.name == 'gameTestServer') {
+    run.loadedMods = [neoForge.mods."${project.mod_id}", neoForge.mods."${project.mod_id}_gametest"]
+  } else {
+    run.loadedMods = [neoForge.mods."${project.mod_id}"]
+  }
 }
 
 sourceSets.main.resources { srcDir 'src/generated/resources' }
@@ -70,7 +100,7 @@ dependencies {
 }
 
 // NeoGradle compiles the game, but we don't want to add our common code to the game's code
-Spec<Task> notNeoTask = { Task it -> !it.name.startsWith("neo") && !it.name.contains("Test") } as Spec<Task>
+Spec<Task> notNeoTask = { Task it -> !it.name.startsWith("neo") && !it.name.contains("Test") && !it.name.contains("Gametest") } as Spec<Task>
 
 tasks.withType(JavaCompile).matching(notNeoTask).configureEach {
   source(project(":Common").sourceSets.main.allSource)
@@ -86,6 +116,17 @@ tasks.named("sourcesJar", Jar) {
 
 tasks.withType(ProcessResources).matching(notNeoTask).configureEach {
   from project(":Common").sourceSets.main.resources
+  def minecraftVersionParts = project.minecraft_version.tokenize('.')
+  def replaceProperties = [
+      file                   : [jarVersion: '${file.jarVersion}'],
+      neoforge_version_range : "[${project.neoforge_version},)",
+      minecraft_version_range: "[${project.minecraft_version},${minecraftVersionParts[0]}.${(minecraftVersionParts[1] as int) + 1})"
+  ]
+  inputs.properties replaceProperties
+
+  filesMatching("META-INF/neoforge.mods.toml") {
+    expand replaceProperties
+  }
 }
 
 // CurseForge Publishing
@@ -99,6 +140,7 @@ if (project.hasProperty('curseforge_project_id') && project.curseforge_project_i
     mainFile.changelogType = 'markdown'
     mainFile.changelog = rootProject.file("CHANGELOG.md").text
     mainFile.releaseType = "${project.curseforge_release_type}"
+    mainFile.addEnvironment("Client", "Server")
     mainFile.addModLoader('NeoForge')
     mainFile.addGameVersion("${project.minecraft_version}")
   }

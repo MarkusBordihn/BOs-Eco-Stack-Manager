@@ -19,8 +19,12 @@
 
 package de.markusbordihn.ecostackmanager.entity;
 
-import de.markusbordihn.ecostackmanager.Constants;
+import de.markusbordihn.ecostackmanager.accessor.LoadedFromDiskMarker;
+import de.markusbordihn.ecostackmanager.mods.ConflictingMods;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.ExperienceOrb;
@@ -33,25 +37,50 @@ public class EntityWorldEvents {
   public static void register() {
     ServerEntityEvents.ENTITY_LOAD.register(EntityWorldEvents::handleEntityJoinWorldEvent);
     ServerEntityEvents.ENTITY_UNLOAD.register(EntityWorldEvents::handleEntityLeaveWorldEvent);
+    ServerLifecycleEvents.SERVER_STOPPING.register(EntityWorldEvents::handleServerStoppingEvent);
+    ServerTickEvents.END_SERVER_TICK.register(EntityWorldEvents::handleServerTickEvent);
+  }
+
+  public static void handleServerTickEvent(final MinecraftServer minecraftServer) {
+    OversizedStackManager.handleServerTick();
+    if (ConflictingMods.allowsExperienceOrbMerging()) {
+      ExperienceOrbManager.handleServerTick();
+    }
   }
 
   public static void handleEntityJoinWorldEvent(
       final Entity entity, final ServerLevel serverLevel) {
-    if (entity instanceof ExperienceOrb experienceOrb && !Constants.MOD_CLUMPS_LOADED) {
+    if (entity instanceof ExperienceOrb experienceOrb
+        && ConflictingMods.allowsExperienceOrbMerging()) {
       ExperienceOrbManager.handleExperienceOrbJoinWorldEvent(experienceOrb, serverLevel);
-    } else if (entity instanceof ItemEntity itemEntity
-        && !Constants.MOD_GET_IT_TOGETHER_DROPS_LOADED) {
-      ItemEntityManager.handleItemJoinWorldEvent(itemEntity, serverLevel);
+    } else if (entity instanceof ItemEntity itemEntity) {
+      if (ConflictingMods.allowsItemMerging()) {
+        // Fabric API ServerEntityEvents.ENTITY_LOAD has no loaded-from-disk flag.
+        boolean loadedFromDisk =
+            itemEntity instanceof LoadedFromDiskMarker loadedFromDiskMarker
+                && loadedFromDiskMarker.ecostackmanager$isLoadedFromDisk();
+        ItemEntityManager.handleItemJoinWorldEvent(itemEntity, serverLevel, loadedFromDisk);
+      }
+      OversizedStackManager.handleItemJoinWorldEvent(itemEntity);
     }
+  }
+
+  public static void handleServerStoppingEvent(final MinecraftServer minecraftServer) {
+    ItemEntityManager.handleServerStopping();
+    ExperienceOrbManager.handleServerStopping();
+    OversizedStackManager.handleServerStopping();
   }
 
   public static void handleEntityLeaveWorldEvent(
       final Entity entity, final ServerLevel serverLevel) {
-    if (entity instanceof ExperienceOrb experienceOrb && !Constants.MOD_CLUMPS_LOADED) {
+    if (entity instanceof ExperienceOrb experienceOrb
+        && ConflictingMods.allowsExperienceOrbMerging()) {
       ExperienceOrbManager.handleExperienceOrbLeaveWorldEvent(experienceOrb, serverLevel);
-    } else if (entity instanceof ItemEntity itemEntity
-        && !Constants.MOD_GET_IT_TOGETHER_DROPS_LOADED) {
-      ItemEntityManager.handleItemLeaveWorldEvent(itemEntity, serverLevel);
+    } else if (entity instanceof ItemEntity itemEntity) {
+      if (ConflictingMods.allowsItemMerging()) {
+        ItemEntityManager.handleItemLeaveWorldEvent(itemEntity, serverLevel);
+      }
+      OversizedStackManager.handleItemLeaveWorldEvent(itemEntity, serverLevel);
     }
   }
 }

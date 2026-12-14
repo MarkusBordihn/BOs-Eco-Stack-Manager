@@ -22,11 +22,13 @@
       "de.markusbordihn.ecostackmanager.EcoStackManagerClient"
     ]
   },
-  "mixins": [],
+  "mixins": [
+    "eco_stack_manager.mixins.json"
+  ],
   "depends": {
-    "fabricloader": ">=0.16",
-    "fabric": "*",
-    "minecraft": "1.21.11",
-    "java": ">=21"
+    "fabricloader": "${fabric_loader_version_range}",
+    "fabric-api": "*",
+    "minecraft": "${fabric_minecraft_version_range}",
+    "java": "${java_version_range}"
   }
 }
