@@ -1,12 +1,27 @@
+buildscript {
+  String toolkitPluginModule = "client_runtime_interface_toolkit-gradle-plugin-${minecraft_version}"
+  String toolkitPluginVersion = '2.4.1'
+  File toolkitPluginDirectory = new File(
+      System.getProperty('maven.repo.local', "${System.getProperty('user.home')}/.m2/repository"),
+      "de/markusbordihn/clientruntimeinterfacetoolkit/${toolkitPluginModule}/${toolkitPluginVersion}")
+  ext.clientRuntimeTestPluginAvailable = toolkitPluginDirectory.isDirectory()
+  repositories {
+    mavenLocal {
+      content {
+        includeGroup 'de.markusbordihn.clientruntimeinterfacetoolkit'
+      }
+    }
+  }
+  dependencies {
+    if (clientRuntimeTestPluginAvailable) {
+      classpath "de.markusbordihn.clientruntimeinterfacetoolkit:${toolkitPluginModule}:${toolkitPluginVersion}"
+    }
+  }
+}
+
 plugins {
   id 'idea'
   id "org.jetbrains.gradle.plugin.idea-ext" version "1.3"
-}
-
-tasks.register('allGameTests') {
-  group = 'verification'
-  description = 'Runs both Fabric and Forge game tests.'
-  dependsOn ':Fabric:runGameTest', ':Forge:runGameTestServer', ':NeoForge:runGameTestServer'
 }
 
 subprojects {
@@ -14,7 +29,7 @@ subprojects {
   apply plugin: 'java'
   apply plugin: 'idea'
 
-  java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+  java.toolchain.languageVersion = JavaLanguageVersion.of(25)
   java.withSourcesJar()
   java.withJavadocJar()
 
@@ -36,7 +51,8 @@ subprojects {
   }
 
   tasks.register('wrapper', Wrapper) {
-    gradleVersion = '9.2.1'
+    gradleVersion = '9.9.4'
+    distributionSha256Sum = 'b2e9488498a2495d12f499d55c9a16fc48b1961ef051d384e13276e333de9f9b'
     distributionType = Wrapper.DistributionType.BIN
   }
 
@@ -60,4 +76,44 @@ subprojects {
       downloadJavadoc = true
     }
   }
+}
+
+tasks.register('allGameTests') {
+  group = 'verification'
+  description = 'Runs Fabric, Forge and NeoForge game tests.'
+  dependsOn ':Fabric:runGameTest', ':Forge:runGametestGameTestServer', ':NeoForge:runGameTestServer'
+}
+
+tasks.register('fullCheck') {
+  group = 'verification'
+  description = 'Runs the unit tests and the Fabric, Forge and NeoForge game tests.'
+  dependsOn ':Common:check', ':Fabric:check', ':Forge:check', ':NeoForge:check', 'allGameTests'
+}
+
+def publishedLoaderProjects = [':Fabric', ':Forge', ':NeoForge']
+
+tasks.register('publishMods') {
+  group = 'publishing'
+  description = 'Runs fullCheck (unit, game and client tests), then uploads every loader to Modrinth and CurseForge.'
+  dependsOn 'fullCheck'
+  publishedLoaderProjects.each { loaderProject ->
+    dependsOn "${loaderProject}:modrinth", "${loaderProject}:curseforge"
+  }
+}
+
+// mustRunAfter on publishMods would not order its dependencies, so every real upload task gets it.
+// With --continue the uploads would still run after a failed test, hence the onlyIf guard.
+publishedLoaderProjects.each { loaderProject ->
+  project(loaderProject).tasks
+      .matching { task -> task.name == 'modrinth' || task.name == 'curseforge' }
+      .configureEach {
+        mustRunAfter rootProject.tasks.named('fullCheck')
+        onlyIf('no task of this build failed') {
+          !gradle.taskGraph.allTasks.any { task -> task.state.failure != null }
+        }
+      }
+}
+
+if (clientRuntimeTestPluginAvailable) {
+  apply plugin: 'de.markusbordihn.clientruntimeinterfacetoolkit.client-test'
 }

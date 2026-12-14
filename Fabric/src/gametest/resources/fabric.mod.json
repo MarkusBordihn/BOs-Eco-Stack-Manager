@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "id": "eco_stack_manager_gametest",
+  "version": "1",
+  "name": "Eco Stack Manager Game Tests",
+  "license": "MIT",
+  "environment": "*",
+  "entrypoints": {
+    "fabric-gametest": [
+      "de.markusbordihn.ecostackmanager.gametest.SmokeTest",
+      "de.markusbordihn.ecostackmanager.gametest.ItemMergeGameTest",
+      "de.markusbordihn.ecostackmanager.gametest.ExperienceOrbMergeGameTest",
+      "de.markusbordihn.ecostackmanager.gametest.InventoryCompactGameTest",
+      "de.markusbordihn.ecostackmanager.gametest.DropCollectGameTest",
+      "de.markusbordihn.ecostackmanager.gametest.OversizedStackGameTest",
+      "de.markusbordihn.ecostackmanager.gametest.ItemProtectionGameTest",
+      "de.markusbordihn.ecostackmanager.gametest.ItemDespawnGameTest",
+      "de.markusbordihn.ecostackmanager.gametest.DeathDropGameTest"
+    ]
+  },
+  "depends": {
+    "fabricloader": "*",
+    "fabric-api": "*",
+    "minecraft": "*",
+    "eco_stack_manager": "*"
+  }
+}

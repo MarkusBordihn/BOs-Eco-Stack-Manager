@@ -56,10 +56,10 @@ public class EcoStackManager {
     DebugManager.checkForDebugLogging(Constants.LOG_NAME);
 
     log.info("{} additional mod support ...", Constants.LOG_REGISTER_PREFIX);
-    Constants.MOD_CLUMPS_LOADED = ModList.get().isLoaded(Constants.MOD_CLUMPS_ID);
-    Constants.MOD_CREATE_LOADED = ModList.get().isLoaded(Constants.MOD_CREATE_ID);
+    Constants.MOD_CLUMPS_LOADED = ModList.isLoaded(Constants.MOD_CLUMPS_ID);
+    Constants.MOD_CREATE_LOADED = ModList.isLoaded(Constants.MOD_CREATE_ID);
     Constants.MOD_GET_IT_TOGETHER_DROPS_LOADED =
-        ModList.get().isLoaded(Constants.MOD_GET_IT_TOGETHER_DROPS_ID);
+        ModList.isLoaded(Constants.MOD_GET_IT_TOGETHER_DROPS_ID);
     AdditionalModsMessages.checkForIncompatibility();
 
     // Make sure the mod being absent on the other network side does not cause the client to display
