@@ -1,0 +1,75 @@
+/*
+ * Copyright 2026 Markus Bordihn
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy of this software and
+ * associated documentation files (the "Software"), to deal in the Software without restriction,
+ * including without limitation the rights to use, copy, modify, merge, publish, distribute,
+ * sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all copies or
+ * substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT
+ * NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+ * NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM,
+ * DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+ */
+
+package de.markusbordihn.ecostackmanager.gametest;
+
+import de.markusbordihn.ecostackmanager.Constants;
+import net.fabricmc.fabric.api.gametest.v1.GameTest;
+import net.minecraft.gametest.framework.GameTestHelper;
+
+@SuppressWarnings("unused")
+public class ItemProtectionGameTest {
+
+  private static final String STRUCTURE = Constants.MOD_ID + ":gametest.3x3x3";
+
+  @GameTest(structure = STRUCTURE)
+  public void testDropsWithDifferentDataStaySeparate(GameTestHelper helper) {
+    ItemProtectionTests.testDropsWithDifferentDataStaySeparate(helper);
+  }
+
+  @GameTest(structure = STRUCTURE)
+  public void testDropsWithSameDataMergeAndKeepData(GameTestHelper helper) {
+    ItemProtectionTests.testDropsWithSameDataMergeAndKeepData(helper);
+  }
+
+  @GameTest(structure = STRUCTURE)
+  public void testTypeLimitRemovesPlainItemsBeforeItemsWithData(GameTestHelper helper) {
+    ItemProtectionTests.testTypeLimitRemovesPlainItemsBeforeItemsWithData(helper);
+  }
+
+  @GameTest(structure = STRUCTURE)
+  public void testNewDropRemovedByTypeLimitIsNotAddedToTheWorld(GameTestHelper helper) {
+    ItemProtectionTests.testNewDropRemovedByTypeLimitIsNotAddedToTheWorld(helper);
+  }
+
+  @GameTest(structure = STRUCTURE)
+  public void testRestoredDropIsLimitedLikeANewDrop(GameTestHelper helper) {
+    ItemProtectionTests.testRestoredDropIsLimitedLikeANewDrop(helper);
+  }
+
+  @GameTest(structure = STRUCTURE)
+  public void testItemsWithDataAreOnlyRemovedAboveTwiceTheLimit(GameTestHelper helper) {
+    ItemProtectionTests.testItemsWithDataAreOnlyRemovedAboveTwiceTheLimit(helper);
+  }
+
+  @GameTest(structure = STRUCTURE)
+  public void testAllowListLimitsMergingToListedItems(GameTestHelper helper) {
+    ItemProtectionTests.testAllowListLimitsMergingToListedItems(helper);
+  }
+
+  @GameTest(structure = STRUCTURE)
+  public void testZeroLimitsKeepEveryDrop(GameTestHelper helper) {
+    ItemProtectionTests.testZeroLimitsKeepEveryDrop(helper);
+  }
+
+  @GameTest(structure = STRUCTURE)
+  public void testLowerMaxStackSizeKeepsRemainder(GameTestHelper helper) {
+    ItemProtectionTests.testLowerMaxStackSizeKeepsRemainder(helper);
+  }
+}
