@@ -5,6 +5,30 @@
 This change log includes the summarized changes.
 For the full changelog, please go to the [GitHub History][history] instead.
 
+### 2.1.0
+
+- Fixed item limits removing contents of broken containers and items dropped by players.
+- Fixed item limits removing fresh drops before anyone could pick them up.
+- Fixed named, tagged, floating or invulnerable display items being merged, limited or collected.
+- Fixed decorative experience orbs being merged or removed.
+- Fixed item entities added by other mods being merged, limited or collected.
+- Fixed drops merging through walls and drops reserved for one player merging with others.
+- Fixed death drops losing their protection when Minecraft itself merges them with other drops.
+- Fixed lost items and experience when another mod blocks a drop on Forge and NeoForge.
+- Fixed item limits still removing items that were added to the `deny_list` by a reload.
+- Fixed lost items when picking up a pile of drops created by `/summon`.
+- Changed item limits to merge resting drops first, then remove small stacks in crowded areas.
+- Changed item limits to run every 5 seconds, so drops can exceed a limit for a short time.
+- Changed container contents and items dropped by players to no longer count towards the limits.
+- Changed item limits to never remove or count items with data, names or enchantments.
+- Changed the default limits to 256 items per dimension and 128 per item type.
+  Existing configs keep their own values.
+- Added support for Minecraft 26.4.1.
+- Changed the pile label to float higher above the item. The mod has to be on the client for this.
+- Changed the pile label to turn red 30 seconds before the pile despawns.
+- Added `minimum_removal_age_seconds` (default 10) to protect new drops from the limits.
+- Added `resting_merge_interval_seconds` (default 30, `0` = off) to merge drops on the ground.
+
 ### 2.0.0
 
 - Fixed #3 by reworking experience orb merging to no longer rely on internal field names.

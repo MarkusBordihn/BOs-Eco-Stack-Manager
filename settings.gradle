@@ -20,5 +20,5 @@ pluginManagement {
   }
 }
 
-rootProject.name = 'Eco Stack Manager 26.4'
+rootProject.name = 'Eco Stack Manager 26.4.1'
 include("Common", "Fabric", "Forge", "NeoForge")

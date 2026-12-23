@@ -19,9 +19,12 @@
 
 package de.markusbordihn.ecostackmanager.gametest;
 
+import de.markusbordihn.ecostackmanager.entity.DeathDropProtection;
 import de.markusbordihn.ecostackmanager.entity.DropCollector;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.ExperienceOrb;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
@@ -38,9 +41,18 @@ public final class DropCollectTests {
     ServerLevel serverLevel = helper.getLevel();
     ItemEntity itemEntity =
         new ItemEntity(serverLevel, position.x, position.y, position.z, item.getDefaultInstance());
-    itemEntity.setNoGravity(true);
     serverLevel.addFreshEntity(itemEntity);
     return itemEntity;
+  }
+
+  private static ExperienceOrb spawnExperienceOrb(
+      GameTestHelper helper, Vec3 position, boolean floating) {
+    ServerLevel serverLevel = helper.getLevel();
+    ExperienceOrb experienceOrb =
+        new ExperienceOrb(serverLevel, position.x, position.y, position.z, 3);
+    experienceOrb.setNoGravity(floating);
+    serverLevel.addFreshEntity(experienceOrb);
+    return experienceOrb;
   }
 
   public static void testOnlyPickableDropsWithinRadiusAreCollected(GameTestHelper helper) {
@@ -49,19 +61,55 @@ public final class DropCollectTests {
     ItemEntity farItem = spawnItem(helper, Items.STONE, targetPosition.add(10.0, 0.0, 0.0));
     ItemEntity displayItem = spawnItem(helper, Items.SAND, targetPosition.add(0.0, 0.0, 1.0));
     displayItem.setPickUpDelay(UNPICKABLE_PICKUP_DELAY);
+    ItemEntity floatingItem = spawnItem(helper, Items.GRAVEL, targetPosition.add(0.0, 0.0, -1.0));
+    floatingItem.setNoGravity(true);
+    Vec3 floatingItemPosition = floatingItem.position();
+    ItemEntity namedItem = spawnItem(helper, Items.INK_SAC, targetPosition.add(-1.0, 0.0, 0.0));
+    namedItem.setCustomName(Component.literal("Named"));
+    Vec3 namedItemPosition = namedItem.position();
+    ItemEntity deathDrop = spawnItem(helper, Items.CHARCOAL, targetPosition.add(1.0, 0.0, 1.0));
+    DeathDropProtection.markDeathDrop(deathDrop);
+    deathDrop.setUnlimitedLifetime();
+    ExperienceOrb experienceOrb =
+        spawnExperienceOrb(helper, targetPosition.add(1.0, 0.0, -1.0), false);
+    ExperienceOrb floatingOrb =
+        spawnExperienceOrb(helper, targetPosition.add(-1.0, 0.0, -1.0), true);
+    Vec3 floatingOrbPosition = floatingOrb.position();
     Vec3 farItemPosition = farItem.position();
     Vec3 displayItemPosition = displayItem.position();
 
     int collectedEntities =
         DropCollector.collect(helper.getLevel(), targetPosition, COLLECT_RADIUS);
 
-    GameTestHelpers.assertEquals(helper, "Only one drop should be collected", 1, collectedEntities);
+    GameTestHelpers.assertEquals(
+        helper, "Two drops and one orb should be collected", 3, collectedEntities);
+    GameTestHelpers.assertEquals(
+        helper,
+        "A death drop that never despawns should be at the target",
+        targetPosition,
+        deathDrop.position());
+    GameTestHelpers.assertEquals(
+        helper, "Near orb should be at the target", targetPosition, experienceOrb.position());
+    GameTestHelpers.assertEquals(
+        helper, "Floating orb should stay in place", floatingOrbPosition, floatingOrb.position());
+    GameTestHelpers.assertEquals(
+        helper, "Named item should stay in place", namedItemPosition, namedItem.position());
     GameTestHelpers.assertEquals(
         helper, "Near drop should be at the target", targetPosition, nearItem.position());
     GameTestHelpers.assertEquals(
         helper, "Far drop should stay in place", farItemPosition, farItem.position());
     GameTestHelpers.assertEquals(
         helper, "Unpickable drop should stay in place", displayItemPosition, displayItem.position());
+    GameTestHelpers.assertEquals(
+        helper,
+        "Floating decoration should stay in place",
+        floatingItemPosition,
+        floatingItem.position());
+    namedItem.discard();
+    deathDrop.discard();
+    experienceOrb.discard();
+    floatingOrb.discard();
+    floatingItem.discard();
     nearItem.discard();
     farItem.discard();
     displayItem.discard();

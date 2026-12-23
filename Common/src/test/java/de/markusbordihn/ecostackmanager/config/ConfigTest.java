@@ -23,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 
 import java.io.IOException;
+import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -118,6 +119,43 @@ class ConfigTest {
         ItemEntityConfig.parseDespawnSeconds(properties, KEY, Map.of());
 
     assertEquals(List.of(600), List.copyOf(result.values()));
+  }
+
+  @Test
+  @DisplayName("A 2.0.0 item configuration keeps its limits and gets the new options added")
+  void olderItemConfigKeepsItsLimits(@TempDir Path directory) throws Exception {
+    Field configPath = Config.class.getDeclaredField("configPath");
+    configPath.setAccessible(true);
+    Object previousConfigPath = configPath.get(null);
+    int previousWorldLimit = ItemEntityConfig.maxNumberOfItemsPerWorld;
+    int previousTypeLimit = ItemEntityConfig.maxNumberOfItemsPerType;
+    int previousMinimumRemovalAge = ItemEntityConfig.minimumRemovalAgeSeconds;
+    int previousRestingMergeInterval = ItemEntityConfig.restingMergeIntervalSeconds;
+    Path configFile = directory.resolve(ItemEntityConfig.CONFIG_FILE_NAME);
+    Files.writeString(
+        configFile, "max_number_of_items_per_world=128\nmax_number_of_items_per_type=32\n");
+    try {
+      configPath.set(null, directory);
+      ItemEntityConfig.parseConfigFile();
+
+      assertEquals(128, ItemEntityConfig.maxNumberOfItemsPerWorld);
+      assertEquals(32, ItemEntityConfig.maxNumberOfItemsPerType);
+      Properties updatedProperties = Config.readConfigFile(configFile.toFile());
+      assertEquals("10", updatedProperties.getProperty("minimum_removal_age_seconds"));
+      assertEquals("30", updatedProperties.getProperty("resting_merge_interval_seconds"));
+
+      Files.writeString(
+          configFile, "minimum_removal_age_seconds=45\nresting_merge_interval_seconds=0\n");
+      ItemEntityConfig.parseConfigFile();
+      assertEquals(45, ItemEntityConfig.minimumRemovalAgeSeconds);
+      assertEquals(0, ItemEntityConfig.restingMergeIntervalSeconds);
+    } finally {
+      configPath.set(null, previousConfigPath);
+      ItemEntityConfig.maxNumberOfItemsPerWorld = previousWorldLimit;
+      ItemEntityConfig.maxNumberOfItemsPerType = previousTypeLimit;
+      ItemEntityConfig.minimumRemovalAgeSeconds = previousMinimumRemovalAge;
+      ItemEntityConfig.restingMergeIntervalSeconds = previousRestingMergeInterval;
+    }
   }
 
   @Test
