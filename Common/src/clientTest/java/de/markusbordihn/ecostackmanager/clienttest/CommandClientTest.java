@@ -26,7 +26,6 @@ import de.markusbordihn.clientruntimeinterfacetoolkit.testrunner.GameClientBuild
 import de.markusbordihn.clientruntimeinterfacetoolkit.testrunner.GameClientExtension;
 import de.markusbordihn.clientruntimeinterfacetoolkit.testrunner.GameLog;
 import de.markusbordihn.clientruntimeinterfacetoolkit.testrunner.Until;
-import de.markusbordihn.clientruntimeinterfacetoolkit.testrunner.data.EntitySpawn;
 import de.markusbordihn.clientruntimeinterfacetoolkit.testrunner.data.api.Position;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.BeforeEach;
@@ -53,7 +52,7 @@ class CommandClientTest {
   private static GameClientBuilder configureLaunch(GameClientBuilder builder) {
     return builder
         .withSuiteName(SUITE_NAME)
-        .withAllowedCommands("eco_stack_manager", "data")
+        .withAllowedCommands("eco_stack_manager", "data", UntaggedDrops.SUMMON_COMMAND)
         .withWorld();
   }
 
@@ -80,13 +79,12 @@ class CommandClientTest {
   void collectPullsDistantDropsToPlayer() {
     Position playerPosition = client.playerPosition();
     for (int i = 0; i < DROPPED_COBBLESTONE; i++) {
-      client.spawnEntity(
-          EntitySpawn.of(
-                  "minecraft:item",
-                  playerPosition.x() + DISTANCE_FROM_PLAYER,
-                  playerPosition.y() + 1.0d,
-                  playerPosition.z() + i)
-              .withNbt(COBBLESTONE_NBT));
+      UntaggedDrops.summon(
+          client,
+          playerPosition.x() + DISTANCE_FROM_PLAYER,
+          playerPosition.y() + 1.0d,
+          playerPosition.z() + i,
+          COBBLESTONE_NBT);
     }
 
     client.runCommand("eco_stack_manager collect 16");

@@ -23,15 +23,27 @@ import de.markusbordihn.ecostackmanager.Constants;
 import de.markusbordihn.ecostackmanager.accessor.ItemEntityAccessor;
 import de.markusbordihn.ecostackmanager.config.ItemEntityConfig;
 import de.markusbordihn.ecostackmanager.config.ResourcePattern;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.Iterator;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Collectors;
+import net.minecraft.core.SectionPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec3;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
@@ -40,25 +52,133 @@ public class ItemEntityManager {
   private static final Logger log = LogManager.getLogger(Constants.LOG_NAME);
 
   private static final double OPEN_SKY_MAX_HEIGHT_DIFFERENCE = 16.0d;
-  private static final int PROTECTED_ITEM_REMOVAL_LIMIT_FACTOR = 2;
-  static final int NEVER_PICK_UP_DELAY = 32767;
+  private static final int LIMIT_CHECK_INTERVAL_TICKS = 100;
+  private static final int TICKS_PER_SECOND = 20;
 
   private static final Map<String, Set<ItemEntity>> itemTypeEntityMap = new ConcurrentHashMap<>();
   private static final Map<String, Set<ItemEntity>> itemWorldEntityMap = new ConcurrentHashMap<>();
 
+  private static final Map<String, Integer> pendingTypeRemovals = new HashMap<>();
+  private static final Map<String, Integer> pendingWorldRemovals = new HashMap<>();
+
   private static int itemEntityVerificationCounter = 0;
+  private static int ticksSinceLimitCheck = 0;
+  private static int ticksSinceRestingMerge = 0;
 
   private ItemEntityManager() {}
 
   public static void handleServerStopping() {
     itemTypeEntityMap.clear();
     itemWorldEntityMap.clear();
+    pendingTypeRemovals.clear();
+    pendingWorldRemovals.clear();
     itemEntityVerificationCounter = 0;
+    ticksSinceLimitCheck = 0;
+    ticksSinceRestingMerge = 0;
+  }
+
+  public static void handleServerTick() {
+    if (ItemEntityConfig.restingMergeIntervalSeconds > 0
+        && ++ticksSinceRestingMerge
+            >= ItemEntityConfig.restingMergeIntervalSeconds * TICKS_PER_SECOND) {
+      ticksSinceRestingMerge = 0;
+      mergeRestingItems();
+    }
+
+    if (++ticksSinceLimitCheck >= LIMIT_CHECK_INTERVAL_TICKS) {
+      ticksSinceLimitCheck = 0;
+      enforceItemLimits();
+    }
+  }
+
+  public static void mergeRestingItems() {
+    itemTypeEntityMap.values().forEach(ItemEntityManager::mergeRestingItems);
+  }
+
+  private static void mergeRestingItems(Set<ItemEntity> itemTypeEntities) {
+    if (itemTypeEntities.size() > 1) {
+      RestingItemMerger.mergeNearbyItems(findManagedItems(itemTypeEntities));
+    }
+  }
+
+  public static void enforceItemLimits() {
+    for (String itemTypeKey : List.copyOf(pendingTypeRemovals.keySet())) {
+      Set<ItemEntity> itemTypeEntities = itemTypeEntityMap.getOrDefault(itemTypeKey, Set.of());
+      enforceItemLimit(
+          itemTypeEntities,
+          List.of(itemTypeEntities),
+          ItemEntityConfig.maxNumberOfItemsPerType,
+          pendingTypeRemovals,
+          itemTypeKey);
+    }
+
+    for (String levelName : List.copyOf(pendingWorldRemovals.keySet())) {
+      List<Set<ItemEntity>> itemTypesInLevel =
+          itemTypeEntityMap.entrySet().stream()
+              .filter(entry -> entry.getKey().startsWith(getItemTypeKey(levelName, "")))
+              .map(Map.Entry::getValue)
+              .toList();
+      enforceItemLimit(
+          itemWorldEntityMap.getOrDefault(levelName, Set.of()),
+          itemTypesInLevel,
+          ItemEntityConfig.maxNumberOfItemsPerWorld,
+          pendingWorldRemovals,
+          levelName);
+    }
+  }
+
+  private static void enforceItemLimit(
+      Set<ItemEntity> itemEntities,
+      List<Set<ItemEntity>> itemEntitiesByType,
+      int limit,
+      Map<String, Integer> pendingRemovals,
+      String limitKey) {
+    if (limit <= 0 || itemEntities.size() <= limit) {
+      pendingRemovals.remove(limitKey);
+      return;
+    }
+
+    itemEntitiesByType.forEach(ItemEntityManager::mergeRestingItems);
+
+    List<ItemEntity> limitedItems = findManagedItems(itemEntities);
+    limitedItems.removeIf(DropProtection::isExemptFromLimits);
+    int maxRemovals = Math.min(limitedItems.size() - limit, pendingRemovals.get(limitKey));
+    if (maxRemovals <= 0) {
+      pendingRemovals.remove(limitKey);
+      return;
+    }
+
+    List<ItemEntity> removedItems =
+        ItemLimitEnforcer.removeItems(limitedItems, limit, maxRemovals, limitKey);
+    removedItems.forEach(ItemEntityManager::untrackItem);
+    if (removedItems.size() >= maxRemovals) {
+      pendingRemovals.remove(limitKey);
+    } else {
+      pendingRemovals.put(limitKey, maxRemovals - removedItems.size());
+    }
+  }
+
+  private static List<ItemEntity> findManagedItems(Set<ItemEntity> itemEntities) {
+    return itemEntities.stream()
+        .filter(ItemEntityManager::isManagedItem)
+        .collect(Collectors.toCollection(ArrayList::new));
+  }
+
+  private static boolean isManagedItem(ItemEntity itemEntity) {
+    if (itemEntity.isRemoved()
+        || DeathDropProtection.isDeathDrop(itemEntity)
+        || ResourcePattern.matchesAny(
+            ItemEntityConfig.dimensionDenyList, getLevelName(itemEntity.level()))) {
+      return false;
+    }
+
+    String itemName = getItemName(itemEntity);
+    return isRelevantItemEntity(itemEntity, itemName)
+        && isItemAllowedForOptimization(itemName, itemEntity.getItem());
   }
 
   public static int getTrackedItemEntityCount(ServerLevel serverLevel) {
-    Set<ItemEntity> itemWorldEntities =
-        itemWorldEntityMap.get(serverLevel.dimension().location().toString());
+    Set<ItemEntity> itemWorldEntities = itemWorldEntityMap.get(getLevelName(serverLevel));
     return itemWorldEntities == null ? 0 : itemWorldEntities.size();
   }
 
@@ -68,7 +188,7 @@ public class ItemEntityManager {
       return false;
     }
 
-    String levelName = serverLevel.dimension().location().toString();
+    String levelName = getLevelName(serverLevel);
     if (ResourcePattern.matchesAny(ItemEntityConfig.dimensionDenyList, levelName)) {
       return false;
     }
@@ -98,14 +218,14 @@ public class ItemEntityManager {
       return true;
     }
 
-    addItemToTrackingAndEnforceLimits(itemEntity, levelName, itemTypeEntities, !loadedFromDisk);
+    trackItem(itemEntity, levelName, itemName, itemTypeEntities, !loadedFromDisk);
 
     if (++itemEntityVerificationCounter >= ItemEntityConfig.verificationCycle) {
       verifyItemEntities();
       itemEntityVerificationCounter = 0;
     }
 
-    return itemEntity.isRemoved();
+    return false;
   }
 
   private static boolean isItemAllowedForOptimization(String itemName, ItemStack itemStack) {
@@ -123,7 +243,7 @@ public class ItemEntityManager {
     return true;
   }
 
-  private static boolean isItemEntityMergeable(ItemEntity itemEntity) {
+  static boolean isItemEntityMergeable(ItemEntity itemEntity) {
     ItemStack itemStack = itemEntity.getItem();
     if (!itemStack.isStackable() || itemStack.getMaxStackSize() <= 1) {
       return false;
@@ -153,11 +273,7 @@ public class ItemEntityManager {
       ItemStack existingItemStack = existingItemEntity.getItem();
       if (shouldMergeItems(
           itemEntity, itemStack, itemCanSeeSky, existingItemEntity, existingItemStack, serverLevel)) {
-        if (ItemEntityConfig.oversizedStacks) {
-          mergeIntoOversizedStack(itemEntity, itemStack, existingItemEntity, existingItemStack);
-        } else {
-          mergeItemStacks(itemEntity, itemStack, existingItemEntity, existingItemStack);
-        }
+        mergeItemEntities(itemEntity, existingItemEntity);
         moveToLastDrop(existingItemEntity, x, y, z);
         if (itemEntity.isRemoved()) {
           return true;
@@ -167,96 +283,43 @@ public class ItemEntityManager {
     return false;
   }
 
-  private static void addItemToTrackingAndEnforceLimits(
+  private static void trackItem(
       ItemEntity itemEntity,
       String levelName,
+      String itemName,
       Set<ItemEntity> itemTypeEntities,
-      boolean enforceLimits) {
+      boolean countsTowardsRemovals) {
     Set<ItemEntity> itemWorldEntities =
         itemWorldEntityMap.computeIfAbsent(levelName, worldName -> new LinkedHashSet<>());
     itemWorldEntities.add(itemEntity);
-    if (enforceLimits) {
-      enforceWorldItemLimit(itemWorldEntities, levelName);
-    }
-
     itemTypeEntities.add(itemEntity);
-    if (enforceLimits) {
-      enforceTypeItemLimit(itemTypeEntities, itemWorldEntities);
-    }
-  }
-
-  private static void enforceWorldItemLimit(Set<ItemEntity> itemWorldEntities, String levelName) {
-    int limit = ItemEntityConfig.maxNumberOfItemsPerWorld;
-    if (limit <= 0 || itemWorldEntities.size() <= limit) {
+    if (!countsTowardsRemovals) {
       return;
     }
 
-    ItemEntity removalCandidate = findRemovalCandidate(itemWorldEntities, limit);
-    if (removalCandidate == null) {
-      return;
+    if (isAboveLimit(itemWorldEntities, ItemEntityConfig.maxNumberOfItemsPerWorld)) {
+      pendingWorldRemovals.merge(levelName, 1, Integer::sum);
     }
-
-    log.debug(
-        "[Item Entity World Limit {}] Removing item {}", itemWorldEntities.size(), removalCandidate);
-    removalCandidate.discard();
-    itemWorldEntities.remove(removalCandidate);
-    Set<ItemEntity> itemTypeEntities =
-        itemTypeEntityMap.get(getItemTypeKey(levelName, getItemName(removalCandidate)));
-    if (itemTypeEntities != null) {
-      itemTypeEntities.remove(removalCandidate);
+    if (isAboveLimit(itemTypeEntities, ItemEntityConfig.maxNumberOfItemsPerType)) {
+      pendingTypeRemovals.merge(getItemTypeKey(levelName, itemName), 1, Integer::sum);
     }
   }
 
-  private static void enforceTypeItemLimit(
-      Set<ItemEntity> itemTypeEntities, Set<ItemEntity> itemWorldEntities) {
-    int limit = ItemEntityConfig.maxNumberOfItemsPerType;
-    if (limit <= 0 || itemTypeEntities.size() <= limit) {
-      return;
-    }
-
-    ItemEntity removalCandidate = findRemovalCandidate(itemTypeEntities, limit);
-    if (removalCandidate == null) {
-      return;
-    }
-
-    log.debug(
-        "[Item Entity Type Limit {}] Removing item {}", itemTypeEntities.size(), removalCandidate);
-    removalCandidate.discard();
-    itemTypeEntities.remove(removalCandidate);
-    itemWorldEntities.remove(removalCandidate);
-  }
-
-  private static ItemEntity findRemovalCandidate(Set<ItemEntity> itemEntities, int limit) {
-    ItemEntity oldestProtectedItemEntity = null;
-    for (ItemEntity itemEntity : itemEntities) {
-      if (OversizedStackManager.hasReserve(itemEntity)) {
-        continue;
-      }
-      if (!isProtected(itemEntity.getItem())) {
-        return itemEntity;
-      }
-      if (oldestProtectedItemEntity == null) {
-        oldestProtectedItemEntity = itemEntity;
-      }
-    }
-
-    if (itemEntities.size() <= limit * PROTECTED_ITEM_REMOVAL_LIMIT_FACTOR) {
-      return null;
-    }
-
-    return oldestProtectedItemEntity;
-  }
-
-  private static boolean isProtected(ItemStack itemStack) {
-    return !itemStack.getComponentsPatch().isEmpty();
+  private static boolean isAboveLimit(Set<ItemEntity> itemEntities, int limit) {
+    return limit > 0 && itemEntities.size() > limit;
   }
 
   public static void handleItemLeaveWorldEvent(ItemEntity itemEntity, ServerLevel serverLevel) {
-    if (itemEntity == null) {
-      return;
+    if (itemEntity != null) {
+      untrackItem(itemEntity, getLevelName(serverLevel));
     }
+  }
 
-    String levelName = serverLevel.dimension().location().toString();
+  private static void untrackItem(ItemEntity itemEntity) {
+    untrackItem(itemEntity, getLevelName(itemEntity.level()));
+  }
+
+  private static void untrackItem(ItemEntity itemEntity, String levelName) {
     Set<ItemEntity> itemWorldEntities = itemWorldEntityMap.get(levelName);
     if (itemWorldEntities != null) {
       itemWorldEntities.remove(itemEntity);
@@ -279,6 +342,10 @@ public class ItemEntityManager {
     }
   }
 
+  private static String getLevelName(Level level) {
+    return level.dimension().location().toString();
+  }
+
   static String getItemName(ItemEntity itemEntity) {
     return BuiltInRegistries.ITEM.getKey(itemEntity.getItem().getItem()).toString();
   }
@@ -288,18 +355,14 @@ public class ItemEntityManager {
   }
 
   private static boolean isRelevantItemEntity(ItemEntity itemEntity, String itemName) {
-    if (itemEntity.getItem().isEmpty()
-        || (itemEntity.hasCustomName() && !OversizedStackManager.hasReserve(itemEntity))
-        || isDisplayItem(itemEntity)) {
+    if (itemEntity.getType() != EntityType.ITEM
+        || itemEntity.getItem().isEmpty()
+        || DropProtection.isDecoration(itemEntity)) {
       return false;
     }
 
     // Create uses its own item entity handling and pseudo entities for interactive blocks.
     return !Constants.MOD_CREATE_LOADED || !itemName.startsWith(Constants.MOD_CREATE_ID + ':');
-  }
-
-  private static boolean isDisplayItem(ItemEntity itemEntity) {
-    return ((ItemEntityAccessor) itemEntity).getPickupDelay() == NEVER_PICK_UP_DELAY;
   }
 
   private static void verifyItemEntities() {
@@ -351,22 +414,75 @@ public class ItemEntityManager {
     if (itemEntity.getId() == existingItemEntity.getId()
         || Math.abs(existingItemEntity.getX() - itemEntity.getX()) > collectRadius
         || Math.abs(existingItemEntity.getZ() - itemEntity.getZ()) > collectRadius
-        || !hasMergeCapacity(itemEntity, itemStack, existingItemEntity, existingItemStack)) {
+        || !hasMergeCapacity(itemEntity, itemStack, existingItemEntity, existingItemStack)
+        || DeathDropProtection.isDeathDrop(existingItemEntity)
+        || DropProtection.isDecoration(existingItemEntity)) {
       return false;
     }
 
     double heightDifference = Math.abs(existingItemEntity.getY() - itemEntity.getY());
-    return heightDifference <= collectRadius
-        || (itemCanSeeSky
-            && heightDifference <= OPEN_SKY_MAX_HEIGHT_DIFFERENCE
-            && serverLevel.canSeeSky(existingItemEntity.blockPosition()));
+    boolean isInRange =
+        heightDifference <= collectRadius
+            || (itemCanSeeSky
+                && heightDifference <= OPEN_SKY_MAX_HEIGHT_DIFFERENCE
+                && serverLevel.canSeeSky(existingItemEntity.blockPosition()));
+    return isInRange && !isSeparatedByBlocks(itemEntity, existingItemEntity, serverLevel);
   }
 
-  private static boolean hasMergeCapacity(
+  private static boolean isSeparatedByBlocks(
+      ItemEntity itemEntity, ItemEntity existingItemEntity, ServerLevel serverLevel) {
+    Vec3 start = itemEntity.getBoundingBox().getCenter();
+    Vec3 end = existingItemEntity.getBoundingBox().getCenter();
+    if (!areChunksReady(start, end, serverLevel)) {
+      return true;
+    }
+
+    BlockHitResult blockHit = findBlockBetween(start, end, itemEntity, serverLevel);
+    if (blockHit.getType() == HitResult.Type.MISS) {
+      return false;
+    }
+
+    // Pistons, leaf decay and Level#destroyBlock spawn the drop before they remove its block.
+    return !blockHit.isInside()
+        || !blockHit
+            .getBlockPos()
+            .equals(findBlockBetween(end, start, itemEntity, serverLevel).getBlockPos());
+  }
+
+  private static BlockHitResult findBlockBetween(
+      Vec3 start, Vec3 end, ItemEntity itemEntity, ServerLevel serverLevel) {
+    return serverLevel.clip(
+        new ClipContext(
+            start, end, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, itemEntity));
+  }
+
+  // Join events also fire while a chunk is loading, reading its blocks then would deadlock.
+  private static boolean areChunksReady(Vec3 start, Vec3 end, ServerLevel serverLevel) {
+    int minChunkX = SectionPos.blockToSectionCoord(Math.min(start.x, end.x));
+    int maxChunkX = SectionPos.blockToSectionCoord(Math.max(start.x, end.x));
+    int minChunkZ = SectionPos.blockToSectionCoord(Math.min(start.z, end.z));
+    int maxChunkZ = SectionPos.blockToSectionCoord(Math.max(start.z, end.z));
+    for (int chunkX = minChunkX; chunkX <= maxChunkX; chunkX++) {
+      for (int chunkZ = minChunkZ; chunkZ <= maxChunkZ; chunkZ++) {
+        if (serverLevel.getChunkSource().getChunkNow(chunkX, chunkZ) == null) {
+          return false;
+        }
+      }
+    }
+    return true;
+  }
+
+  static boolean hasMergeCapacity(
       ItemEntity itemEntity,
       ItemStack itemStack,
       ItemEntity existingItemEntity,
       ItemStack existingItemStack) {
+    if (!Objects.equals(
+        ((ItemEntityAccessor) itemEntity).getTarget(),
+        ((ItemEntityAccessor) existingItemEntity).getTarget())) {
+      return false;
+    }
+
     if (!ItemEntityConfig.oversizedStacks) {
       return !OversizedStackManager.hasReserve(existingItemEntity)
           && ItemEntity.areMergable(itemStack, existingItemStack)
@@ -378,6 +494,17 @@ public class ItemEntityManager {
         && ItemStack.isSameItemSameComponents(itemStack, existingItemStack)
         && OversizedStackManager.getTotalCount(existingItemEntity)
             < getMaxOversizedCount(existingItemStack);
+  }
+
+  static void mergeItemEntities(ItemEntity itemEntity, ItemEntity existingItemEntity) {
+    DropProtection.transferProtection(itemEntity, existingItemEntity);
+    if (ItemEntityConfig.oversizedStacks) {
+      mergeIntoOversizedStack(
+          itemEntity, itemEntity.getItem(), existingItemEntity, existingItemEntity.getItem());
+    } else {
+      mergeItemStacks(
+          itemEntity, itemEntity.getItem(), existingItemEntity, existingItemEntity.getItem());
+    }
   }
 
   private static void mergeItemStacks(
@@ -443,6 +570,12 @@ public class ItemEntityManager {
 
   static int getMaxMergedStackSize(ItemStack itemStack) {
     return Math.min(itemStack.getMaxStackSize(), ItemEntityConfig.maxStackSize);
+  }
+
+  static int getMaxTotalCount(ItemStack itemStack) {
+    return ItemEntityConfig.oversizedStacks
+        ? getMaxOversizedCount(itemStack)
+        : getMaxMergedStackSize(itemStack);
   }
 
   private static int getMaxOversizedCount(ItemStack itemStack) {

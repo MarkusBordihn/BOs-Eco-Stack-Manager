@@ -90,7 +90,7 @@ class OversizedStackClientTest {
   private static GameClientBuilder configureLaunch(GameClientBuilder builder) {
     return builder
         .withSuiteName(SUITE_NAME)
-        .withAllowedCommands("eco_stack_manager", "data")
+        .withAllowedCommands("eco_stack_manager", "data", UntaggedDrops.SUMMON_COMMAND)
         .withWorld();
   }
 
@@ -132,16 +132,22 @@ class OversizedStackClientTest {
   }
 
   private static void spawnStacksInFront(Position playerPosition, String itemNbt, int stacks) {
+    EntitySpawn areaProbe =
+        EntitySpawn.of(
+            "minecraft:marker",
+            playerPosition.x(),
+            playerPosition.y() + 1.0d,
+            playerPosition.z() + PILE_DISTANCE);
+    client.awaitValue(
+        "the spawn area to be loaded", () -> spawnIfAreaLoaded(areaProbe), Optional::isPresent);
+
     for (int i = 0; i < stacks; i++) {
-      EntitySpawn entitySpawn =
-          EntitySpawn.of(
-                  "minecraft:item",
-                  playerPosition.x() + i * 0.05d,
-                  playerPosition.y() + 1.0d,
-                  playerPosition.z() + PILE_DISTANCE)
-              .withNbt(itemNbt);
-      client.awaitValue(
-          "the spawn area to be loaded", () -> spawnIfAreaLoaded(entitySpawn), Optional::isPresent);
+      UntaggedDrops.summon(
+          client,
+          playerPosition.x() + i * 0.05d,
+          playerPosition.y() + 1.0d,
+          playerPosition.z() + PILE_DISTANCE,
+          itemNbt);
     }
     client.await(Until.ticksElapsed(SETTLE_TICKS));
   }

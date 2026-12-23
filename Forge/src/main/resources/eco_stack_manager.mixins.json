@@ -5,11 +5,16 @@
   "compatibilityLevel": "JAVA_21",
   "refmap": "eco_stack_manager.refmap.json",
   "mixins": [
+    "ContainerDropMixin",
     "ExperienceOrbAccessorMixin",
     "ItemEntityAccessorMixin",
-    "ItemEntityOversizedStackMixin"
+    "ItemEntityOversizedStackMixin",
+    "PlayerDropMixin",
+    "VanillaItemMergeMixin"
   ],
-  "client": [],
+  "client": [
+    "OversizedStackLabelMixin"
+  ],
   "server": [],
   "injectors": {
     "defaultRequire": 1

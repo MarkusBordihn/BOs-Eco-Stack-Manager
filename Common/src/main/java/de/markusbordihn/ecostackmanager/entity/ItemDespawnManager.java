@@ -52,6 +52,28 @@ public class ItemDespawnManager {
     }
   }
 
+  static boolean neverDespawns(ItemEntity itemEntity) {
+    OptionalInt despawnSeconds =
+        findDespawnSeconds(ItemEntityManager.getItemName(itemEntity), itemEntity.getItem());
+    return despawnSeconds.isPresent()
+        && despawnSeconds.getAsInt() == ItemEntityConfig.NEVER_DESPAWN_SECONDS;
+  }
+
+  static int getTicksSinceDrop(ItemEntity itemEntity) {
+    if (itemEntity.getAge() == DropProtection.UNLIMITED_AGE) {
+      return itemEntity.tickCount;
+    }
+
+    OptionalInt despawnSeconds =
+        findDespawnSeconds(ItemEntityManager.getItemName(itemEntity), itemEntity.getItem());
+    if (despawnSeconds.isEmpty()
+        || despawnSeconds.getAsInt() == ItemEntityConfig.NEVER_DESPAWN_SECONDS) {
+      return itemEntity.getAge();
+    }
+
+    return itemEntity.getAge() - getInitialAge(despawnSeconds.getAsInt());
+  }
+
   static OptionalInt findDespawnSeconds(String itemName, ItemStack itemStack) {
     ResourcePattern.Kind matchedKind = null;
     int matchedSeconds = 0;
@@ -84,9 +106,14 @@ public class ItemDespawnManager {
   private static void setDespawnSeconds(ItemEntity itemEntity, int seconds) {
     if (seconds == ItemEntityConfig.NEVER_DESPAWN_SECONDS) {
       itemEntity.setUnlimitedLifetime();
+      itemEntity.addTag(DropProtection.NEVER_DESPAWNS_TAG);
       return;
     }
 
-    ((ItemEntityAccessor) itemEntity).setAge(VANILLA_LIFETIME_TICKS - seconds * TICKS_PER_SECOND);
+    ((ItemEntityAccessor) itemEntity).setAge(getInitialAge(seconds));
+  }
+
+  private static int getInitialAge(int seconds) {
+    return VANILLA_LIFETIME_TICKS - seconds * TICKS_PER_SECOND;
   }
 }

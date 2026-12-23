@@ -12,8 +12,7 @@
 [![Open Issues](https://img.shields.io/github/issues/MarkusBordihn/BOs-Eco-Stack-Manager?style=flat&logo=Github&color=red)](https://github.com/MarkusBordihn/BOs-Eco-Stack-Manager/issues?q=is%3Aopen+%21label%3Aenhancement)
 [![Closed Issues](https://img.shields.io/github/issues-closed/MarkusBordihn/BOs-Eco-Stack-Manager?style=flat&logo=Github)](https://github.com/MarkusBordihn/BOs-Eco-Stack-Manager/issues?q=is%3Aclosed)
 
-[![Wiki](https://img.shields.io/badge/dynamic/json?label=Wiki&labelColor=black&color=grey&query=title&url=https://api.modrinth.com/v2/project/CgGEe1h3&style=flat&logo=github)][wiki]
-[![Support me on Ko-fi](https://img.shields.io/badge/Support_me_on_Ko--fi-!?labelColor=black&style=flat&logo=ko-fi)][ko-fi]
+[![Wiki](https://img.shields.io/badge/dynamic/json?label=Wiki&labelColor=black&color=grey&query=title&url=https://api.modrinth.com/v2/project/YfTOSsIw&style=flat&logo=github)][wiki]
 
 Eco Stack Manager keeps dropped items and XP orbs under control on busy servers. It merges drops,
 limits item entities and can pack thousands of items into one pile on the ground. It runs on the
@@ -22,13 +21,17 @@ server only and works with vanilla clients on Forge, Fabric and NeoForge.
 ## ✨ Features
 
 - **Item merging**: Drops of the same item within `collect_radius` merge into one entity. Merges
-  never lose items and keep the younger despawn timer.
+  never lose items, never reach through walls and keep the younger despawn timer. Drops already
+  lying on the ground merge every `resting_merge_interval_seconds`.
 - **Oversized piles** (opt-in): With `oversized_stacks=true`, up to `max_oversized_count` items
   (default 4,096) share one entity, labeled like `Cobblestone ×1,024`. Players and hoppers take
   normal stacks from it, and the pile is saved with the world.
-- **Item limits**: Caps item entities per dimension and per item type. Only new drops trigger the
-  limits, loading a chunk never removes items. Piles are never removed, named or enchanted items
-  only above twice the limit.
+- **Item limits**: Caps item entities per dimension (default 256) and per item type (default 128).
+  Only new drops trigger the limits, loading a chunk never removes items. Resting drops merge first,
+  then the smallest stacks in the most crowded area go. Piles, container contents, items dropped by
+  players, items with data like names or enchantments and drops younger than
+  `minimum_removal_age_seconds` are never removed.
+- **Decoration stays**: Named, tagged, floating, invulnerable or never-pickup items are left alone.
 - **XP orb merging**: Nearby orbs merge and their values add up, so no experience is lost. Orbs
   left lying for 100 minutes are removed. If Clumps is installed, orbs are left to Clumps.
 - **Death drop protection**: Items a player drops on death are never merged or removed by the
@@ -85,17 +88,10 @@ piles before removing the mod.
 Report any issues or feature requests using the [issues link][issues]. Your feedback helps improve
 the mod!
 
-## 🫶 Support Me
-
-If you enjoy using Eco Stack Manager, consider supporting my development! ☕️ Donations
-via [Ko-fi][ko-fi] are greatly appreciated and help me continue creating and maintaining mods.
-
 ## ⚖️ License
 
 The [MIT LICENSE](LICENSE.md) applies to the code in this repository. All images, models, and other
 assets are explicitly excluded.
-
-[ko-fi]: https://ko-fi.com/Kaworru
 
 [wiki]: https://github.com/MarkusBordihn/BOs-Eco-Stack-Manager/wiki
 

@@ -39,6 +39,11 @@ public class OversizedStackGameTest {
   }
 
   @GameTest(template = "eco_stack_manager:gametest.3x3x3")
+  public void testPlayerPicksUpSummonedPileWithoutLoss(GameTestHelper helper) {
+    OversizedStackTests.testPlayerPicksUpSummonedPileWithoutLoss(helper);
+  }
+
+  @GameTest(template = "eco_stack_manager:gametest.3x3x3")
   public void testSavedPileKeepsReserve(GameTestHelper helper) {
     OversizedStackTests.testSavedPileKeepsReserve(helper);
   }

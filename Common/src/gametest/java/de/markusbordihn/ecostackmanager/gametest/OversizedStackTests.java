@@ -19,6 +19,7 @@
 
 package de.markusbordihn.ecostackmanager.gametest;
 
+import de.markusbordihn.ecostackmanager.accessor.ItemEntityAccessor;
 import de.markusbordihn.ecostackmanager.config.ItemEntityConfig;
 import de.markusbordihn.ecostackmanager.entity.OversizedStackManager;
 import java.util.List;
@@ -27,17 +28,24 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.TextColor;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.Container;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.Vec3;
 
 public final class OversizedStackTests {
 
   private static final BlockPos HOPPER_POSITION = new BlockPos(1, 1, 1);
+  // Minecraft before 1.21.11 reads a missing Health as 0, newer versions as 5.
+  private static final String SUMMON_PACKED_MUD_COMMAND =
+      "summon minecraft:item ~ ~ ~ {Item:{id:\"minecraft:packed_mud\",count:64},Health:0s}";
 
   private OversizedStackTests() {}
 
@@ -76,6 +84,28 @@ public final class OversizedStackTests {
                   .filter(itemEntity -> itemEntity.getItem().is(Items.DIORITE))
                   .mapToInt(OversizedStackManager::getTotalCount)
                   .sum());
+        });
+  }
+
+  public static void testPlayerPicksUpSummonedPileWithoutLoss(GameTestHelper helper) {
+    Player player = helper.makeMockPlayer(GameType.SURVIVAL);
+    summonWithoutHealthAndWithOversizedStacks(helper, 3);
+
+    helper.succeedWhen(
+        () -> {
+          List<ItemEntity> itemEntities =
+              GameTestHelpers.getLivingEntities(helper, ItemEntity.class);
+          itemEntities.forEach(itemEntity -> itemEntity.playerTouch(player));
+          GameTestHelpers.assertEquals(
+              helper,
+              "The player should receive every item of the pile",
+              192,
+              countItems(player.getInventory(), Items.PACKED_MUD));
+          GameTestHelpers.assertEquals(
+              helper,
+              "No item of the pile should remain on the ground",
+              0,
+              countItemEntitiesInLevel(helper, Items.PACKED_MUD));
         });
   }
 
@@ -190,6 +220,11 @@ public final class OversizedStackTests {
     assertLabelColor(helper, itemEntities, Items.COBBLED_DEEPSLATE, ChatFormatting.WHITE);
     assertLabelColor(helper, itemEntities, Items.EXPERIENCE_BOTTLE, ChatFormatting.YELLOW);
     assertLabelColor(helper, itemEntities, Items.EMERALD_BLOCK, ChatFormatting.GOLD);
+
+    itemEntities.forEach(itemEntity -> ((ItemEntityAccessor) itemEntity).setAge(5500));
+    OversizedStackManager.handleServerTick();
+    assertLabelColor(helper, itemEntities, Items.COBBLED_DEEPSLATE, ChatFormatting.RED);
+    assertLabelColor(helper, itemEntities, Items.EMERALD_BLOCK, ChatFormatting.RED);
     GameTestHelpers.killEntities(helper, itemEntities);
     helper.succeed();
   }
@@ -219,6 +254,24 @@ public final class OversizedStackTests {
     try {
       for (int i = 0; i < drops; i++) {
         GameTestHelpers.spawnItemStack(helper, new ItemStack(item, count));
+      }
+    } finally {
+      ItemEntityConfig.oversizedStacks = previousOversizedStacks;
+    }
+  }
+
+  private static void summonWithoutHealthAndWithOversizedStacks(GameTestHelper helper, int drops) {
+    Vec3 position = helper.absoluteVec(new Vec3(1.5, 2.0, 1.5));
+    MinecraftServer server = helper.getLevel().getServer();
+    boolean previousOversizedStacks = ItemEntityConfig.oversizedStacks;
+    ItemEntityConfig.oversizedStacks = true;
+    try {
+      for (int i = 0; i < drops; i++) {
+        server
+            .getCommands()
+            .performPrefixedCommand(
+                server.createCommandSourceStack().withPosition(position).withSuppressedOutput(),
+                SUMMON_PACKED_MUD_COMMAND);
       }
     } finally {
       ItemEntityConfig.oversizedStacks = previousOversizedStacks;
