@@ -98,6 +98,9 @@ public final class ModGameTests {
         "thousand_drops_become_one_pile", OversizedStackTests::testThousandDropsBecomeOnePile);
     register(
         "hopper_drains_pile_without_loss", OversizedStackTests::testHopperDrainsPileWithoutLoss);
+    register(
+        "player_picks_up_summoned_pile_without_loss",
+        OversizedStackTests::testPlayerPicksUpSummonedPileWithoutLoss);
     register("saved_pile_keeps_reserve", OversizedStackTests::testSavedPileKeepsReserve);
     register(
         "defaults_keep_vanilla_stack_limit",
@@ -125,14 +128,41 @@ public final class ModGameTests {
         "type_limit_removes_plain_items_before_items_with_data",
         ItemProtectionTests::testTypeLimitRemovesPlainItemsBeforeItemsWithData);
     register(
-        "new_drop_removed_by_type_limit_is_not_added_to_the_world",
-        ItemProtectionTests::testNewDropRemovedByTypeLimitIsNotAddedToTheWorld);
+        "young_drops_survive_the_type_limit",
+        ItemProtectionTests::testYoungDropsSurviveTheTypeLimit);
+    register(
+        "container_contents_survive_the_type_limit",
+        ItemProtectionTests::testContainerContentsSurviveTheTypeLimit);
+    register(
+        "player_drops_survive_the_type_limit",
+        ItemProtectionTests::testPlayerDropsSurviveTheTypeLimit);
+    register(
+        "decoration_survives_merging_and_limits",
+        ItemProtectionTests::testDecorationSurvivesMergingAndLimits);
+    register("resting_drops_merge", RestingItemTests::testRestingDropsMerge);
+    register(
+        "resting_drops_merge_before_the_limit_removes_any",
+        RestingItemTests::testRestingDropsMergeBeforeTheLimitRemovesAny);
+    register("resting_drops_in_use_never_merge", RestingItemTests::testRestingDropsInUseNeverMerge);
+    register(
+        "resting_drops_respect_the_stack_limits",
+        RestingItemTests::testRestingDropsRespectTheStackLimits);
+    register(
+        "resting_merge_interval_of_zero_turns_the_pass_off",
+        RestingItemTests::testRestingMergeIntervalOfZeroTurnsThePassOff);
+    register(
+        "new_drops_do_not_merge_through_walls",
+        RestingItemTests::testNewDropsDoNotMergeThroughWalls);
+    register(
+        "drop_cancelled_by_another_mod_takes_no_items",
+        CancelledJoinTests::testDropCancelledByAnotherModTakesNoItems);
     register(
         "restored_drop_is_limited_like_a_new_drop",
         ItemProtectionTests::testRestoredDropIsLimitedLikeANewDrop);
     register(
-        "items_with_data_are_only_removed_above_twice_the_limit",
-        ItemProtectionTests::testItemsWithDataAreOnlyRemovedAboveTwiceTheLimit);
+        "items_with_data_are_never_removed", ItemProtectionTests::testItemsWithDataAreNeverRemoved);
+    register(
+        "vanilla_merge_keeps_the_protection", ItemProtectionTests::testVanillaMergeKeepsTheProtection);
     register(
         "allow_list_limits_merging_to_listed_items",
         ItemProtectionTests::testAllowListLimitsMergingToListedItems);
