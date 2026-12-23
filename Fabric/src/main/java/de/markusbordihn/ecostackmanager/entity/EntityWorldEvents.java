@@ -43,6 +43,9 @@ public class EntityWorldEvents {
 
   public static void handleServerTickEvent(final MinecraftServer minecraftServer) {
     OversizedStackManager.handleServerTick();
+    if (ConflictingMods.allowsItemMerging()) {
+      ItemEntityManager.handleServerTick();
+    }
     if (ConflictingMods.allowsExperienceOrbMerging()) {
       ExperienceOrbManager.handleServerTick();
     }

@@ -42,8 +42,23 @@ public class ItemProtectionGameTest {
   }
 
   @GameTest(template = Constants.MOD_ID + ":gametest.3x3x3")
-  public void testNewDropRemovedByTypeLimitIsNotAddedToTheWorld(GameTestHelper helper) {
-    ItemProtectionTests.testNewDropRemovedByTypeLimitIsNotAddedToTheWorld(helper);
+  public void testYoungDropsSurviveTheTypeLimit(GameTestHelper helper) {
+    ItemProtectionTests.testYoungDropsSurviveTheTypeLimit(helper);
+  }
+
+  @GameTest(template = Constants.MOD_ID + ":gametest.3x3x3")
+  public void testContainerContentsSurviveTheTypeLimit(GameTestHelper helper) {
+    ItemProtectionTests.testContainerContentsSurviveTheTypeLimit(helper);
+  }
+
+  @GameTest(template = Constants.MOD_ID + ":gametest.3x3x3")
+  public void testPlayerDropsSurviveTheTypeLimit(GameTestHelper helper) {
+    ItemProtectionTests.testPlayerDropsSurviveTheTypeLimit(helper);
+  }
+
+  @GameTest(template = Constants.MOD_ID + ":gametest.3x3x3")
+  public void testDecorationSurvivesMergingAndLimits(GameTestHelper helper) {
+    ItemProtectionTests.testDecorationSurvivesMergingAndLimits(helper);
   }
 
   @GameTest(template = Constants.MOD_ID + ":gametest.3x3x3")
@@ -52,8 +67,13 @@ public class ItemProtectionGameTest {
   }
 
   @GameTest(template = Constants.MOD_ID + ":gametest.3x3x3")
-  public void testItemsWithDataAreOnlyRemovedAboveTwiceTheLimit(GameTestHelper helper) {
-    ItemProtectionTests.testItemsWithDataAreOnlyRemovedAboveTwiceTheLimit(helper);
+  public void testItemsWithDataAreNeverRemoved(GameTestHelper helper) {
+    ItemProtectionTests.testItemsWithDataAreNeverRemoved(helper);
+  }
+
+  @GameTest(template = Constants.MOD_ID + ":gametest.3x3x3")
+  public void testVanillaMergeKeepsTheProtection(GameTestHelper helper) {
+    ItemProtectionTests.testVanillaMergeKeepsTheProtection(helper);
   }
 
   @GameTest(template = Constants.MOD_ID + ":gametest.3x3x3")

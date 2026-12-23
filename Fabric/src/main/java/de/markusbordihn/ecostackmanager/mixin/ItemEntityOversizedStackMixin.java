@@ -69,7 +69,7 @@ public abstract class ItemEntityOversizedStackMixin implements OversizedStackAcc
   }
 
   @Override
-  public boolean ecostackmanager$hasExpired() {
-    return ((ItemEntity) (Object) this).getAge() >= LIFETIME;
+  public int ecostackmanager$getRemainingLifetimeTicks() {
+    return LIFETIME - ((ItemEntity) (Object) this).getAge();
   }
 }

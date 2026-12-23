@@ -30,6 +30,8 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.TextColor;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.TagKey;
@@ -53,6 +55,10 @@ public class OversizedStackManager {
 
   // Vanilla Entity#checkBelowWorld discards entities 64 blocks below the minimum build height.
   private static final int BELOW_WORLD_DEPTH = 64;
+
+  private static final String LABEL_COUNT_PREFIX = " ×";
+  private static final double LABEL_RAISE_IN_BLOCKS = 0.25;
+  private static final int DESPAWN_WARNING_TICKS = 30 * 20;
 
   private static final Set<ItemEntity> oversizedItemEntities = ConcurrentHashMap.newKeySet();
   private static final Queue<PendingRespawn> pendingRespawns = new ConcurrentLinkedQueue<>();
@@ -93,6 +99,15 @@ public class OversizedStackManager {
     itemEntity.setItem(itemStack.copyWithCount(visibleCount));
     ((OversizedStackAccessor) itemEntity).ecostackmanager$setReserve(itemStack, reserveCount);
     updateOversizedState(itemEntity, itemStack, reserveCount, totalCount);
+  }
+
+  // Limited to pile labels, other mods align named item entities as holograms.
+  public static double getLabelRaiseInBlocks(Component customName) {
+    boolean isPileLabel =
+        customName != null
+            && customName.getSiblings().stream()
+                .anyMatch(sibling -> sibling.getString().startsWith(LABEL_COUNT_PREFIX));
+    return isPileLabel ? LABEL_RAISE_IN_BLOCKS : 0;
   }
 
   public static void clearReserve(ItemEntity itemEntity) {
@@ -152,9 +167,14 @@ public class OversizedStackManager {
   }
 
   private static boolean isLostLikeVanilla(ItemEntity itemEntity, ServerLevel serverLevel) {
-    return ((OversizedStackAccessor) itemEntity).ecostackmanager$hasExpired()
-        || ((ItemEntityAccessor) itemEntity).getHealth() <= 0
+    return ((OversizedStackAccessor) itemEntity).ecostackmanager$getRemainingLifetimeTicks() <= 0
+        || isDestroyedByDamage(itemEntity)
         || itemEntity.getY() < serverLevel.getMinBuildHeight() - BELOW_WORLD_DEPTH;
+  }
+
+  // Vanilla /summon without Health creates drops with 0 health, but only a pickup empties the stack.
+  private static boolean isDestroyedByDamage(ItemEntity itemEntity) {
+    return ((ItemEntityAccessor) itemEntity).getHealth() <= 0 && !itemEntity.getItem().isEmpty();
   }
 
   private static CompoundTag createRespawnTag(
@@ -197,6 +217,9 @@ public class OversizedStackManager {
           && (reserveCount <= 0
               || itemStack.getCount() < ItemEntityManager.getMaxMergedStackSize(itemStack))) {
         setTotalCount(itemEntity, itemStack, itemStack.getCount() + reserveCount);
+      } else if (hasOutdatedLabelColor(itemEntity, itemStack)) {
+        updateOversizedState(
+            itemEntity, itemStack, reserveCount, itemStack.getCount() + reserveCount);
       }
     }
   }
@@ -209,8 +232,8 @@ public class OversizedStackManager {
           itemStack
               .getHoverName()
               .copy()
-              .append(String.format(Locale.ROOT, " ×%,d", totalCount))
-              .withStyle(getLabelColor(itemStack)));
+              .append(LABEL_COUNT_PREFIX + String.format(Locale.ROOT, "%,d", totalCount))
+              .withStyle(getLabelColor(itemEntity, itemStack)));
       itemEntity.setCustomNameVisible(true);
     } else if (oversizedItemEntities.remove(itemEntity)) {
       itemEntity.setCustomName(null);
@@ -218,7 +241,19 @@ public class OversizedStackManager {
     }
   }
 
-  private static ChatFormatting getLabelColor(ItemStack itemStack) {
+  private static boolean hasOutdatedLabelColor(ItemEntity itemEntity, ItemStack itemStack) {
+    Component label = itemEntity.getCustomName();
+    return label != null
+        && !TextColor.fromLegacyFormat(getLabelColor(itemEntity, itemStack))
+            .equals(label.getStyle().getColor());
+  }
+
+  private static ChatFormatting getLabelColor(ItemEntity itemEntity, ItemStack itemStack) {
+    if (((OversizedStackAccessor) itemEntity).ecostackmanager$getRemainingLifetimeTicks()
+        <= DESPAWN_WARNING_TICKS) {
+      return ChatFormatting.RED;
+    }
+
     if (itemStack.is(VALUABLE_ITEMS)) {
       return ChatFormatting.GOLD;
     }

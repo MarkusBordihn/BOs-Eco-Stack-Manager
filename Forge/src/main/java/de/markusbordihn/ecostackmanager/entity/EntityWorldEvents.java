@@ -39,7 +39,8 @@ public class EntityWorldEvents {
 
   private EntityWorldEvents() {}
 
-  @SubscribeEvent(priority = EventPriority.HIGH)
+  // A join cancelled by another mod after this would leave a tracked drop that never existed.
+  @SubscribeEvent(priority = EventPriority.LOWEST)
   public static void handleEntityJoinWorldEvent(final EntityJoinLevelEvent event) {
     if (event.isCanceled() || !(event.getLevel() instanceof ServerLevel serverLevel)) {
       return;
@@ -66,6 +67,9 @@ public class EntityWorldEvents {
   public static void handleServerTickEvent(final TickEvent.ServerTickEvent event) {
     if (event.phase == TickEvent.Phase.END) {
       OversizedStackManager.handleServerTick();
+      if (ConflictingMods.allowsItemMerging()) {
+        ItemEntityManager.handleServerTick();
+      }
       if (ConflictingMods.allowsExperienceOrbMerging()) {
         ExperienceOrbManager.handleServerTick();
       }

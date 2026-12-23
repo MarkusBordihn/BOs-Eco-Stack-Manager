@@ -32,8 +32,11 @@ import de.markusbordihn.ecostackmanager.config.ExperienceOrbConfig;
 import de.markusbordihn.ecostackmanager.config.ResourcePattern;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
+import java.util.stream.Stream;
 import net.minecraft.SharedConstants;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.Bootstrap;
@@ -43,6 +46,8 @@ import net.minecraft.world.level.Level;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.MockMakers;
 
 class ExperienceOrbManagerTest {
@@ -256,6 +261,34 @@ class ExperienceOrbManagerTest {
     ExperienceOrbManager.handleServerStopping();
 
     assertEquals(0, ExperienceOrbManager.getTrackedExperienceOrbCount(level));
+  }
+
+  static Stream<Consumer<ExperienceOrb>> decorations() {
+    return Stream.of(
+        experienceOrb -> experienceOrb.setCustomName(Component.literal("Named")),
+        experienceOrb -> experienceOrb.setInvulnerable(true),
+        experienceOrb -> experienceOrb.setNoGravity(true));
+  }
+
+  @ParameterizedTest
+  @MethodSource("decorations")
+  @DisplayName("Decorative orbs are neither merged nor removed as stale")
+  void decorativeOrbIsLeftAlone(Consumer<ExperienceOrb> decoration) {
+    ServerLevel level = mockIsolatedLevel();
+    ExperienceOrb laterDecoration = new TestExperienceOrb(level, 1, 0.0d, 3);
+    ExperienceOrbManager.handleExperienceOrbJoinWorldEvent(laterDecoration, level);
+    decoration.accept(laterDecoration);
+    laterDecoration.tickCount = ExperienceOrbConfig.staleOrbAgeSeconds * 20;
+    ExperienceOrb decorativeOrb = new TestExperienceOrb(level, 2, 1.0d, 0);
+    decoration.accept(decorativeOrb);
+    ExperienceOrb newOrb = new TestExperienceOrb(level, 3, 1.0d, 5);
+
+    assertFalse(ExperienceOrbManager.handleExperienceOrbJoinWorldEvent(decorativeOrb, level));
+    assertFalse(ExperienceOrbManager.handleExperienceOrbJoinWorldEvent(newOrb, level));
+    ExperienceOrbManager.removeStaleExperienceOrbs();
+    assertFalse(decorativeOrb.isRemoved());
+    assertFalse(laterDecoration.isRemoved());
+    assertEquals(3, laterDecoration.getValue());
   }
 
   private static final class TestExperienceOrb extends ExperienceOrb

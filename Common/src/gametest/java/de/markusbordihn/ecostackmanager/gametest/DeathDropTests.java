@@ -121,7 +121,7 @@ public final class DeathDropTests {
   // Forge 1.20.1 GameTestHelper#makeMockServerPlayerInLevel fails in
   // NetworkHooks#sendMCRegistryPackets because the mock connection has no channel, so the player
   // joins the level directly without the player list.
-  private static ServerPlayer createPlayerInTestArea(GameTestHelper helper) {
+  static ServerPlayer createPlayerInTestArea(GameTestHelper helper) {
     ServerLevel serverLevel = helper.getLevel();
     ServerPlayer player =
         new ServerPlayer(

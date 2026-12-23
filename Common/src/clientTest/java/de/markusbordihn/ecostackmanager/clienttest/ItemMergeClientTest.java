@@ -24,7 +24,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import de.markusbordihn.clientruntimeinterfacetoolkit.testrunner.GameClientBuilder;
 import de.markusbordihn.clientruntimeinterfacetoolkit.testrunner.GameClientExtension;
 import de.markusbordihn.clientruntimeinterfacetoolkit.testrunner.Until;
-import de.markusbordihn.clientruntimeinterfacetoolkit.testrunner.data.EntitySpawn;
 import de.markusbordihn.clientruntimeinterfacetoolkit.testrunner.data.Parameters;
 import de.markusbordihn.clientruntimeinterfacetoolkit.testrunner.data.api.Position;
 import org.junit.jupiter.api.DisplayName;
@@ -51,7 +50,7 @@ class ItemMergeClientTest {
   private static GameClientBuilder configureLaunch(GameClientBuilder builder) {
     return builder
         .withSuiteName(SUITE_NAME)
-        .withAllowedCommands("eco_stack_manager", "data")
+        .withAllowedCommands("eco_stack_manager", "data", UntaggedDrops.SUMMON_COMMAND)
         .withWorld();
   }
 
@@ -69,13 +68,12 @@ class ItemMergeClientTest {
     Position playerPosition = client.playerPosition();
 
     for (int i = 0; i < DROP_COUNT; i++) {
-      client.spawnEntity(
-          EntitySpawn.of(
-                  "minecraft:item",
-                  playerPosition.x() + DISTANCE_FROM_PLAYER + i * DROP_SPACING,
-                  playerPosition.y() + 1.0d,
-                  playerPosition.z())
-              .withNbt(UNPICKABLE_COBBLESTONE_NBT));
+      UntaggedDrops.summon(
+          client,
+          playerPosition.x() + DISTANCE_FROM_PLAYER + i * DROP_SPACING,
+          playerPosition.y() + 1.0d,
+          playerPosition.z(),
+          UNPICKABLE_COBBLESTONE_NBT);
     }
     client.await(Until.ticksElapsed(SETTLE_TICKS));
 

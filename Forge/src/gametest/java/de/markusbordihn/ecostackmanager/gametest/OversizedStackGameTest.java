@@ -41,6 +41,11 @@ public class OversizedStackGameTest {
   }
 
   @GameTest(template = "gametest.3x3x3")
+  public void testPlayerPicksUpSummonedPileWithoutLoss(GameTestHelper helper) {
+    OversizedStackTests.testPlayerPicksUpSummonedPileWithoutLoss(helper);
+  }
+
+  @GameTest(template = "gametest.3x3x3")
   public void testSavedPileKeepsReserve(GameTestHelper helper) {
     OversizedStackTests.testSavedPileKeepsReserve(helper);
   }
