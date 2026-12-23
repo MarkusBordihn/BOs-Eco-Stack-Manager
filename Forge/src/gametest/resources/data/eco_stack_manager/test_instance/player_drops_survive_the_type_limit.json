@@ -1,0 +1,7 @@
+{
+  "type": "minecraft:function",
+  "function": "eco_stack_manager:player_drops_survive_the_type_limit",
+  "environment": "minecraft:default",
+  "structure": "eco_stack_manager:gametest.3x3x3",
+  "max_ticks": 100
+}

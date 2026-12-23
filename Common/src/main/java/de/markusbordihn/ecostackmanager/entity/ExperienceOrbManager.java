@@ -92,7 +92,8 @@ public class ExperienceOrbManager {
 
   // Entity#tickCount is not saved, so the stale age restarts after a chunk reload.
   private static boolean isStale(ExperienceOrb experienceOrb) {
-    return experienceOrb.tickCount >= ExperienceOrbConfig.staleOrbAgeSeconds * TICKS_PER_SECOND;
+    return experienceOrb.tickCount >= ExperienceOrbConfig.staleOrbAgeSeconds * TICKS_PER_SECOND
+        && !DropProtection.isDecoration(experienceOrb);
   }
 
   public static int getTrackedExperienceOrbCount(ServerLevel serverLevel) {
@@ -103,7 +104,7 @@ public class ExperienceOrbManager {
 
   public static boolean handleExperienceOrbJoinWorldEvent(
       ExperienceOrb experienceOrb, ServerLevel serverLevel) {
-    if (experienceOrb.isRemoved()) {
+    if (experienceOrb.isRemoved() || DropProtection.isDecoration(experienceOrb)) {
       return false;
     }
 
@@ -192,7 +193,8 @@ public class ExperienceOrbManager {
         && !existingExperienceOrb.isRemoved()
         && Math.abs(existingExperienceOrb.getX() - experienceOrb.getX()) <= collectRadius
         && Math.abs(existingExperienceOrb.getY() - experienceOrb.getY()) <= collectRadius
-        && Math.abs(existingExperienceOrb.getZ() - experienceOrb.getZ()) <= collectRadius;
+        && Math.abs(existingExperienceOrb.getZ() - experienceOrb.getZ()) <= collectRadius
+        && !DropProtection.isDecoration(existingExperienceOrb);
   }
 
   private static boolean mergeExperienceOrbs(
