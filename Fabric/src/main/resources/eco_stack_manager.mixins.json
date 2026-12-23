@@ -4,15 +4,20 @@
   "package": "de.markusbordihn.ecostackmanager.mixin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
+    "ContainerDropMixin",
     "ExperienceOrbAccessorMixin",
     "ItemEntityAccessorMixin",
     "ItemEntityOversizedStackMixin",
+    "PlayerDropMixin",
     "ItemEntityLoadedFromDiskMixin",
     "NewEntityLoadedFromDiskMixin",
     "PlayerDeathDropMixin",
-    "RemovedEntityTickingMixin"
+    "RemovedEntityTickingMixin",
+    "VanillaItemMergeMixin"
   ],
-  "client": [],
+  "client": [
+    "OversizedStackLabelMixin"
+  ],
   "server": [],
   "injectors": {
     "defaultRequire": 1

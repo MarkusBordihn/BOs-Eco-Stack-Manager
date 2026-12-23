@@ -20,6 +20,7 @@
 package de.markusbordihn.ecostackmanager.mixin;
 
 import de.markusbordihn.ecostackmanager.accessor.ItemEntityAccessor;
+import java.util.UUID;
 import net.minecraft.world.entity.item.ItemEntity;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.gen.Accessor;
@@ -38,4 +39,8 @@ public interface ItemEntityAccessorMixin extends ItemEntityAccessor {
   @Override
   @Accessor("pickupDelay")
   int getPickupDelay();
+
+  @Override
+  @Accessor("target")
+  UUID getTarget();
 }

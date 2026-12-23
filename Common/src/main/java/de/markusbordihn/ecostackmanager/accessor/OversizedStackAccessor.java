@@ -29,5 +29,5 @@ public interface OversizedStackAccessor {
 
   void ecostackmanager$setReserve(ItemStack reserveItem, int reserveCount);
 
-  boolean ecostackmanager$hasExpired();
+  int ecostackmanager$getRemainingLifetimeTicks();
 }

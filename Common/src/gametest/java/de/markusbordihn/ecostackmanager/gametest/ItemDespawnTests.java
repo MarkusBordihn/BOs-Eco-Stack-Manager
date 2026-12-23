@@ -58,9 +58,9 @@ public final class ItemDespawnTests {
     ItemEntity itemEntity =
         spawnWithDespawnSeconds(
             helper,
-            "minecraft:feather",
+            "minecraft:phantom_membrane",
             ItemEntityConfig.NEVER_DESPAWN_SECONDS,
-            new ItemStack(Items.FEATHER, 1));
+            new ItemStack(Items.PHANTOM_MEMBRANE, 1));
 
     helper
         .startSequence()

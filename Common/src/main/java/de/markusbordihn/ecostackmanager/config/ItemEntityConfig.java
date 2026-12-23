@@ -64,8 +64,10 @@ public class ItemEntityConfig extends Config {
   public static int deathDropDespawnSeconds = VANILLA_DESPAWN_SECONDS;
 
   public static int collectRadius = 3;
-  public static int maxNumberOfItemsPerWorld = 128;
-  public static int maxNumberOfItemsPerType = 32;
+  public static int maxNumberOfItemsPerWorld = 256;
+  public static int maxNumberOfItemsPerType = 128;
+  public static int minimumRemovalAgeSeconds = 10;
+  public static int restingMergeIntervalSeconds = 30;
   public static int maxStackSize = 64;
   public static boolean movePositionToLastDrop = false;
   public static boolean oversizedStacks = false;
@@ -76,6 +78,7 @@ public class ItemEntityConfig extends Config {
   private static final int MIN_OVERSIZED_COUNT = 64;
   private static final int MAX_OVERSIZED_COUNT = 100000;
   private static final int MAX_VERIFICATION_CYCLE = 1000;
+  private static final int MAX_RESTING_MERGE_INTERVAL_SECONDS = 3600;
 
   public static void registerConfig() {
     registerConfigFile(CONFIG_FILE_NAME, CONFIG_FILE_HEADER);
@@ -113,6 +116,20 @@ public class ItemEntityConfig extends Config {
             maxNumberOfItemsPerType,
             0,
             Integer.MAX_VALUE);
+    minimumRemovalAgeSeconds =
+        parseIntInRange(
+            properties,
+            "minimum_removal_age_seconds",
+            minimumRemovalAgeSeconds,
+            0,
+            VANILLA_DESPAWN_SECONDS);
+    restingMergeIntervalSeconds =
+        parseIntInRange(
+            properties,
+            "resting_merge_interval_seconds",
+            restingMergeIntervalSeconds,
+            0,
+            MAX_RESTING_MERGE_INTERVAL_SECONDS);
     maxStackSize =
         parseIntInRange(properties, "max_stack_size", maxStackSize, 1, VANILLA_MAX_STACK_SIZE);
     movePositionToLastDrop =
