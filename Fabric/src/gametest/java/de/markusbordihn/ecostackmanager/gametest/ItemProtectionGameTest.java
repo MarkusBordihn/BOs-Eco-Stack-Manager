@@ -44,8 +44,23 @@ public class ItemProtectionGameTest {
   }
 
   @GameTest(structure = STRUCTURE)
-  public void testNewDropRemovedByTypeLimitIsNotAddedToTheWorld(GameTestHelper helper) {
-    ItemProtectionTests.testNewDropRemovedByTypeLimitIsNotAddedToTheWorld(helper);
+  public void testYoungDropsSurviveTheTypeLimit(GameTestHelper helper) {
+    ItemProtectionTests.testYoungDropsSurviveTheTypeLimit(helper);
+  }
+
+  @GameTest(structure = STRUCTURE)
+  public void testContainerContentsSurviveTheTypeLimit(GameTestHelper helper) {
+    ItemProtectionTests.testContainerContentsSurviveTheTypeLimit(helper);
+  }
+
+  @GameTest(structure = STRUCTURE)
+  public void testPlayerDropsSurviveTheTypeLimit(GameTestHelper helper) {
+    ItemProtectionTests.testPlayerDropsSurviveTheTypeLimit(helper);
+  }
+
+  @GameTest(structure = STRUCTURE)
+  public void testDecorationSurvivesMergingAndLimits(GameTestHelper helper) {
+    ItemProtectionTests.testDecorationSurvivesMergingAndLimits(helper);
   }
 
   @GameTest(structure = STRUCTURE)
@@ -54,8 +69,13 @@ public class ItemProtectionGameTest {
   }
 
   @GameTest(structure = STRUCTURE)
-  public void testItemsWithDataAreOnlyRemovedAboveTwiceTheLimit(GameTestHelper helper) {
-    ItemProtectionTests.testItemsWithDataAreOnlyRemovedAboveTwiceTheLimit(helper);
+  public void testItemsWithDataAreNeverRemoved(GameTestHelper helper) {
+    ItemProtectionTests.testItemsWithDataAreNeverRemoved(helper);
+  }
+
+  @GameTest(structure = STRUCTURE)
+  public void testVanillaMergeKeepsTheProtection(GameTestHelper helper) {
+    ItemProtectionTests.testVanillaMergeKeepsTheProtection(helper);
   }
 
   @GameTest(structure = STRUCTURE)

@@ -23,6 +23,7 @@ import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.ExperienceOrb;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.phys.AABB;
@@ -39,9 +40,17 @@ public final class DropCollector {
         serverLevel.getEntitiesOfClass(
             ItemEntity.class,
             searchArea,
-            itemEntity -> itemEntity.isAlive() && !itemEntity.hasPickUpDelay()));
+            itemEntity ->
+                itemEntity.getType() == EntityTypes.ITEM
+                    && itemEntity.isAlive()
+                    && !itemEntity.hasPickUpDelay()
+                    && !DropProtection.isDecoration(itemEntity)));
     collectableEntities.addAll(
-        serverLevel.getEntitiesOfClass(ExperienceOrb.class, searchArea, Entity::isAlive));
+        serverLevel.getEntitiesOfClass(
+            ExperienceOrb.class,
+            searchArea,
+            experienceOrb ->
+                experienceOrb.isAlive() && !DropProtection.isDecoration(experienceOrb)));
 
     for (Entity collectableEntity : collectableEntities) {
       collectableEntity.teleportTo(targetPosition.x, targetPosition.y, targetPosition.z);

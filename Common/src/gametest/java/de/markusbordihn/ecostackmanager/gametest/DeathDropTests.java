@@ -111,7 +111,7 @@ public final class DeathDropTests {
     helper.succeed();
   }
 
-  private static ServerPlayer createPlayerInTestArea(GameTestHelper helper) {
+  static ServerPlayer createPlayerInTestArea(GameTestHelper helper) {
     ServerPlayer player = helper.makeMockServerPlayerInLevel();
     Vec3 position = helper.absoluteVec(new Vec3(1.5, 1.0, 1.5));
     player.snapTo(position.x, position.y, position.z);

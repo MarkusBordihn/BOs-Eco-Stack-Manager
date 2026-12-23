@@ -21,13 +21,23 @@ package de.markusbordihn.ecostackmanager.gametest;
 
 import de.markusbordihn.ecostackmanager.config.ItemEntityConfig;
 import de.markusbordihn.ecostackmanager.config.ResourcePattern;
+import de.markusbordihn.ecostackmanager.entity.DeathDropProtection;
+import de.markusbordihn.ecostackmanager.entity.DropProtection;
+import de.markusbordihn.ecostackmanager.entity.ItemEntityManager;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Predicate;
+import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.util.Prediction;
+import net.minecraft.world.Container;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.Blocks;
 
 public final class ItemProtectionTests {
 
@@ -75,7 +85,7 @@ public final class ItemProtectionTests {
     List<ItemEntity> saddles =
         spawnWithTypeLimitOnly(
             helper,
-            2,
+            1,
             List.of(
                 GameTestHelpers.withTestData(new ItemStack(Items.SADDLE), 1),
                 new ItemStack(Items.SADDLE),
@@ -94,73 +104,154 @@ public final class ItemProtectionTests {
     helper.succeed();
   }
 
-  public static void testNewDropRemovedByTypeLimitIsNotAddedToTheWorld(GameTestHelper helper) {
+  public static void testYoungDropsSurviveTheTypeLimit(GameTestHelper helper) {
     List<ItemEntity> horseArmors =
         spawnWithTypeLimitOnly(
             helper,
             1,
+            ItemEntityConfig.minimumRemovalAgeSeconds,
             List.of(
-                GameTestHelpers.withTestData(new ItemStack(Items.IRON_HORSE_ARMOR), 1),
+                new ItemStack(Items.IRON_HORSE_ARMOR),
+                new ItemStack(Items.IRON_HORSE_ARMOR),
                 new ItemStack(Items.IRON_HORSE_ARMOR)));
 
     GameTestHelpers.assertTrue(
         helper,
-        "The new plain horse armor should be removed by the type limit",
-        horseArmors.get(1).isRemoved());
-    GameTestHelpers.assertFalse(
-        helper,
-        "The removed horse armor should not be added to the entity tick list",
-        GameTestHelpers.isInEntityTickList(helper, horseArmors.get(1)));
+        "Fresh drops should survive an exceeded type limit",
+        horseArmors.stream().allMatch(ItemEntity::isAlive));
     GameTestHelpers.killEntities(helper, horseArmors);
+    helper.succeed();
+  }
+
+  public static void testContainerContentsSurviveTheTypeLimit(GameTestHelper helper) {
+    BlockPos chestPosition = new BlockPos(1, 1, 1);
+    helper.setBlock(chestPosition, Blocks.CHEST);
+    Container chest =
+        (Container) helper.getLevel().getBlockEntity(helper.absolutePos(chestPosition));
+    for (int slot = 0; slot < 4; slot++) {
+      chest.setItem(slot, new ItemStack(Items.PRISMARINE_SHARD, 64));
+    }
+
+    runWithTypeLimitOnly(1, 0, () -> helper.setBlock(chestPosition, Blocks.AIR));
+
+    List<ItemEntity> containerDrops =
+        GameTestHelpers.getLivingEntities(helper, ItemEntity.class).stream()
+            .filter(itemEntity -> itemEntity.getItem().is(Items.PRISMARINE_SHARD))
+            .toList();
+    GameTestHelpers.assertEquals(
+        helper,
+        "The limits should never remove the contents of a broken container",
+        256,
+        GameTestHelpers.countItems(containerDrops));
+    GameTestHelpers.killEntities(helper, containerDrops);
+    helper.succeed();
+  }
+
+  public static void testPlayerDropsSurviveTheTypeLimit(GameTestHelper helper) {
+    ServerPlayer player = DeathDropTests.createPlayerInTestArea(helper);
+    List<ItemEntity> playerDrops = new ArrayList<>();
+    runWithTypeLimitOnly(
+        1,
+        0,
+        () -> {
+          for (int i = 0; i < 3; i++) {
+            playerDrops.add(
+                player.drop(
+                    new ItemStack(Items.DIAMOND_HORSE_ARMOR), false, Prediction.PREDICTED));
+          }
+        });
+
+    GameTestHelpers.assertTrue(
+        helper,
+        "The limits should never remove items dropped by a player",
+        playerDrops.stream().allMatch(ItemEntity::isAlive));
+    GameTestHelpers.killEntities(helper, playerDrops);
+    player.discard();
+    helper.succeed();
+  }
+
+  public static void testDecorationSurvivesMergingAndLimits(GameTestHelper helper) {
+    ItemEntity namedItem = GameTestHelpers.createItemEntity(helper, new ItemStack(Items.FEATHER));
+    namedItem.setCustomName(Component.literal("Named"));
+    ItemEntity floatingItem =
+        GameTestHelpers.createItemEntity(helper, new ItemStack(Items.FEATHER));
+    floatingItem.setNoGravity(true);
+    ItemEntity invulnerableItem =
+        GameTestHelpers.createItemEntity(helper, new ItemStack(Items.FEATHER));
+    invulnerableItem.setPermanentlyInvulnerable(true);
+    ItemEntity taggedItem = GameTestHelpers.createItemEntity(helper, new ItemStack(Items.FEATHER));
+    taggedItem.addTag("hologram");
+    ItemEntity displayItem =
+        GameTestHelpers.createItemEntity(helper, new ItemStack(Items.FEATHER));
+    displayItem.setNeverPickUp();
+    List<ItemEntity> decorations =
+        List.of(namedItem, floatingItem, invulnerableItem, taggedItem, displayItem);
+
+    runWithTypeLimitOnly(
+        1,
+        0,
+        () -> {
+          decorations.forEach(helper.getLevel()::addFreshEntity);
+          GameTestHelpers.spawnItemStack(helper, new ItemStack(Items.FEATHER));
+          GameTestHelpers.spawnItemStack(helper, new ItemStack(Items.FEATHER));
+        });
+
+    GameTestHelpers.assertTrue(
+        helper,
+        "Decoration should keep its single item and never be removed",
+        decorations.stream()
+            .allMatch(itemEntity -> itemEntity.isAlive() && itemEntity.getItem().getCount() == 1));
+    GameTestHelpers.killEntities(
+        helper, GameTestHelpers.getLivingEntities(helper, ItemEntity.class));
     helper.succeed();
   }
 
   public static void testRestoredDropIsLimitedLikeANewDrop(GameTestHelper helper) {
-    int originalWorldLimit = ItemEntityConfig.maxNumberOfItemsPerWorld;
-    int originalTypeLimit = ItemEntityConfig.maxNumberOfItemsPerType;
-    ItemEntity restoredHorseArmor;
-    List<ItemEntity> horseArmors;
-    try {
-      ItemEntityConfig.maxNumberOfItemsPerWorld = 0;
-      ItemEntityConfig.maxNumberOfItemsPerType = 1;
-      horseArmors =
-          List.of(
-              GameTestHelpers.spawnItemStack(
-                  helper,
-                  GameTestHelpers.withTestData(new ItemStack(Items.GOLDEN_HORSE_ARMOR), 1)),
+    List<ItemEntity> horseArmors = new ArrayList<>();
+    runWithTypeLimitOnly(
+        1,
+        0,
+        () -> {
+          horseArmors.add(
+              GameTestHelpers.spawnItemStack(helper, new ItemStack(Items.GOLDEN_HORSE_ARMOR)));
+          horseArmors.add(
               GameTestHelpers.spawnRestoredItemStack(
                   helper, new ItemStack(Items.GOLDEN_HORSE_ARMOR)));
-      restoredHorseArmor = horseArmors.get(1);
-    } finally {
-      ItemEntityConfig.maxNumberOfItemsPerWorld = originalWorldLimit;
-      ItemEntityConfig.maxNumberOfItemsPerType = originalTypeLimit;
-    }
+        });
 
     GameTestHelpers.assertTrue(
         helper,
-        "A drop restored from saved data (portal, /summon) should be removed by the type limit",
-        restoredHorseArmor.isRemoved());
+        "A drop restored from saved data (portal, /summon) should trigger the type limit",
+        horseArmors.get(0).isRemoved());
     GameTestHelpers.killEntities(helper, horseArmors);
     helper.succeed();
   }
 
-  public static void testItemsWithDataAreOnlyRemovedAboveTwiceTheLimit(GameTestHelper helper) {
+  public static void testItemsWithDataAreNeverRemoved(GameTestHelper helper) {
     List<ItemStack> itemStacks = new ArrayList<>();
     for (int testData = 1; testData <= 5; testData++) {
       itemStacks.add(GameTestHelpers.withTestData(new ItemStack(Items.MINECART), testData));
     }
-    List<ItemEntity> minecarts = spawnWithTypeLimitOnly(helper, 2, itemStacks);
+    List<ItemEntity> minecarts = spawnWithTypeLimitOnly(helper, 1, itemStacks);
 
-    GameTestHelpers.assertFalse(
+    GameTestHelpers.assertTrue(
         helper,
-        "The oldest item with data should be removed above twice the limit",
-        minecarts.get(0).isAlive());
-    GameTestHelpers.assertEquals(
-        helper,
-        "Items with data up to twice the limit should survive",
-        4,
-        (int) minecarts.stream().filter(ItemEntity::isAlive).count());
+        "The limits should never remove items with data",
+        minecarts.stream().allMatch(ItemEntity::isAlive));
     GameTestHelpers.killEntities(helper, minecarts);
+    helper.succeed();
+  }
+
+  public static void testVanillaMergeKeepsTheProtection(GameTestHelper helper) {
+    ItemEntity containerDrop =
+        GameTestHelpers.createItemEntity(helper, new ItemStack(Items.COPPER_INGOT));
+    DropProtection.protectContainerDrop(containerDrop);
+    assertVanillaMergeKeepsMarker(helper, containerDrop, DropProtection::isProtectedDrop);
+
+    ItemEntity deathDrop =
+        GameTestHelpers.createItemEntity(helper, new ItemStack(Items.GOLD_INGOT));
+    DeathDropProtection.markDeathDrop(deathDrop);
+    assertVanillaMergeKeepsMarker(helper, deathDrop, DeathDropProtection::isDeathDrop);
     helper.succeed();
   }
 
@@ -232,19 +323,66 @@ public final class ItemProtectionTests {
     helper.succeed();
   }
 
+  private static void assertVanillaMergeKeepsMarker(
+      GameTestHelper helper, ItemEntity markedDrop, Predicate<ItemEntity> hasMarker) {
+    ItemEntity largerDrop =
+        GameTestHelpers.createItemEntity(
+            helper, new ItemStack(markedDrop.getItem().getItem(), 5));
+    largerDrop.setPos(markedDrop.getX() + 0.25, markedDrop.getY(), markedDrop.getZ());
+    int originalCollectRadius = ItemEntityConfig.collectRadius;
+    try {
+      ItemEntityConfig.collectRadius = 0;
+      helper.getLevel().addFreshEntity(markedDrop);
+      helper.getLevel().addFreshEntity(largerDrop);
+      largerDrop.tick();
+    } finally {
+      ItemEntityConfig.collectRadius = originalCollectRadius;
+    }
+
+    GameTestHelpers.assertTrue(
+        helper, "Minecraft should merge the smaller marked drop", markedDrop.isRemoved());
+    GameTestHelpers.assertEquals(
+        helper, "The larger drop should hold every item", 6, largerDrop.getItem().getCount());
+    GameTestHelpers.assertTrue(
+        helper, "The larger drop should take over the protection", hasMarker.test(largerDrop));
+    GameTestHelpers.killEntities(helper, List.of(largerDrop));
+  }
+
   private static List<ItemEntity> spawnWithTypeLimitOnly(
       GameTestHelper helper, int typeLimit, List<ItemStack> itemStacks) {
+    return spawnWithTypeLimitOnly(helper, typeLimit, 0, itemStacks);
+  }
+
+  private static List<ItemEntity> spawnWithTypeLimitOnly(
+      GameTestHelper helper,
+      int typeLimit,
+      int minimumRemovalAgeSeconds,
+      List<ItemStack> itemStacks) {
+    List<ItemEntity> itemEntities = new ArrayList<>();
+    runWithTypeLimitOnly(
+        typeLimit,
+        minimumRemovalAgeSeconds,
+        () ->
+            itemStacks.forEach(
+                itemStack -> itemEntities.add(GameTestHelpers.spawnItemStack(helper, itemStack))));
+    return itemEntities;
+  }
+
+  private static void runWithTypeLimitOnly(
+      int typeLimit, int minimumRemovalAgeSeconds, Runnable spawnDrops) {
     int originalWorldLimit = ItemEntityConfig.maxNumberOfItemsPerWorld;
     int originalTypeLimit = ItemEntityConfig.maxNumberOfItemsPerType;
+    int originalMinimumRemovalAge = ItemEntityConfig.minimumRemovalAgeSeconds;
     try {
       ItemEntityConfig.maxNumberOfItemsPerWorld = 0;
       ItemEntityConfig.maxNumberOfItemsPerType = typeLimit;
-      return itemStacks.stream()
-          .map(itemStack -> GameTestHelpers.spawnItemStack(helper, itemStack))
-          .toList();
+      ItemEntityConfig.minimumRemovalAgeSeconds = minimumRemovalAgeSeconds;
+      spawnDrops.run();
+      ItemEntityManager.enforceItemLimits();
     } finally {
       ItemEntityConfig.maxNumberOfItemsPerWorld = originalWorldLimit;
       ItemEntityConfig.maxNumberOfItemsPerType = originalTypeLimit;
+      ItemEntityConfig.minimumRemovalAgeSeconds = originalMinimumRemovalAge;
     }
   }
 
