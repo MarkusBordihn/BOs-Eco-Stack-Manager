@@ -19,6 +19,8 @@
 
 package de.markusbordihn.ecostackmanager.accessor;
 
+import java.util.UUID;
+
 public interface ItemEntityAccessor {
 
   void setAge(int age);
@@ -26,4 +28,6 @@ public interface ItemEntityAccessor {
   int getHealth();
 
   int getPickupDelay();
+
+  UUID getTarget();
 }
