@@ -21,6 +21,7 @@ package de.markusbordihn.ecostackmanager.gametest;
 
 import de.markusbordihn.ecostackmanager.entity.DeathDropProtection;
 import de.markusbordihn.ecostackmanager.entity.DropCollector;
+import de.markusbordihn.ecostackmanager.entity.OversizedStackManager;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
@@ -58,6 +59,7 @@ public final class DropCollectTests {
   public static void testOnlyPickableDropsWithinRadiusAreCollected(GameTestHelper helper) {
     Vec3 targetPosition = helper.absoluteVec(new Vec3(1.5, 2.0, 1.5));
     ItemEntity nearItem = spawnItem(helper, Items.DIRT, targetPosition.add(1.0, 0.0, 0.0));
+    OversizedStackManager.setTotalCount(nearItem, nearItem.getItem(), 100);
     ItemEntity farItem = spawnItem(helper, Items.STONE, targetPosition.add(10.0, 0.0, 0.0));
     ItemEntity displayItem = spawnItem(helper, Items.SAND, targetPosition.add(0.0, 0.0, 1.0));
     displayItem.setPickUpDelay(UNPICKABLE_PICKUP_DELAY);
@@ -78,11 +80,14 @@ public final class DropCollectTests {
     Vec3 farItemPosition = farItem.position();
     Vec3 displayItemPosition = displayItem.position();
 
-    int collectedEntities =
+    DropCollector.CollectedDrops collectedDrops =
         DropCollector.collect(helper.getLevel(), targetPosition, COLLECT_RADIUS);
 
     GameTestHelpers.assertEquals(
-        helper, "Two drops and one orb should be collected", 3, collectedEntities);
+        helper,
+        "A pile of 100 items, a single item and one orb should be collected",
+        new DropCollector.CollectedDrops(2, 101, 1),
+        collectedDrops);
     GameTestHelpers.assertEquals(
         helper,
         "A death drop that never despawns should be at the target",
@@ -110,6 +115,7 @@ public final class DropCollectTests {
     experienceOrb.discard();
     floatingOrb.discard();
     floatingItem.discard();
+    OversizedStackManager.clearReserve(nearItem);
     nearItem.discard();
     farItem.discard();
     displayItem.discard();

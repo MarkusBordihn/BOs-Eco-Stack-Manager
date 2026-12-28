@@ -9,6 +9,7 @@ version = "${file.jarVersion}"
 displayName = "Eco Stack Manager"
 displayURL = "https://www.curseforge.com/minecraft/mc-mods/eco-stack-manager"
 logoFile = "logo.png"
+displayTest = "IGNORE_SERVER_VERSION"
 credits = ""
 authors = "Markus Bordihn"
 description = '''Eco Stack Manager helps optimize Minecraft servers by managing and cleaning up item stacks, XP orbs and user inventories.'''
