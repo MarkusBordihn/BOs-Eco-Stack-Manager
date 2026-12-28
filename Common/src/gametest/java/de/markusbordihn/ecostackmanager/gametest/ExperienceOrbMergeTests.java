@@ -202,6 +202,29 @@ public final class ExperienceOrbMergeTests {
     helper.succeed();
   }
 
+  public static void testMergedOrbIsSentToClientsAgainOnlyWhenItGrows(GameTestHelper helper) {
+    ExperienceOrb mergedExperienceOrb = createExperienceOrb(helper, 3);
+    helper.getLevel().addFreshEntity(mergedExperienceOrb);
+    Object originalTracker = GameTestHelpers.getClientTracker(helper, mergedExperienceOrb);
+    GameTestHelpers.assertNotNull(helper, "The first orb should be tracked", originalTracker);
+
+    spawnExperienceOrb(helper, 1);
+    GameTestHelpers.assertTrue(
+        helper,
+        "An orb that keeps its size should not be sent again",
+        GameTestHelpers.getClientTracker(helper, mergedExperienceOrb) == originalTracker);
+
+    spawnExperienceOrb(helper, 3);
+    Object trackerAfterGrowth = GameTestHelpers.getClientTracker(helper, mergedExperienceOrb);
+    GameTestHelpers.assertNotNull(helper, "The grown orb should be tracked", trackerAfterGrowth);
+    GameTestHelpers.assertFalse(
+        helper, "A grown orb should be sent again", trackerAfterGrowth == originalTracker);
+    GameTestHelpers.assertEquals(
+        helper, "The grown orb should hold all experience", 7, mergedExperienceOrb.getValue());
+    GameTestHelpers.killEntities(helper, List.of(mergedExperienceOrb));
+    helper.succeed();
+  }
+
   private static void runStaleOrbCheckInterval() {
     for (int tick = 0; tick < ExperienceOrbManager.STALE_ORB_CHECK_INTERVAL_TICKS; tick++) {
       ExperienceOrbManager.handleServerTick();

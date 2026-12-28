@@ -20,12 +20,14 @@
 package de.markusbordihn.ecostackmanager.gametest;
 
 import de.markusbordihn.ecostackmanager.entity.OversizedStackManager;
+import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
 import java.lang.reflect.Field;
 import java.util.List;
 import java.util.Objects;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.server.level.ChunkMap;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.item.ItemEntity;
@@ -122,7 +124,7 @@ public final class GameTestHelpers {
   }
 
   public static boolean isInEntityTickList(GameTestHelper helper, Entity entity) {
-    Field entityTickListField = findServerLevelFieldByType(EntityTickList.class);
+    Field entityTickListField = findFieldByType(ServerLevel.class, EntityTickList.class);
     try {
       entityTickListField.setAccessible(true);
       return ((EntityTickList) entityTickListField.get(helper.getLevel())).contains(entity);
@@ -131,12 +133,24 @@ public final class GameTestHelpers {
     }
   }
 
-  private static Field findServerLevelFieldByType(Class<?> fieldType) {
-    for (Field field : ServerLevel.class.getDeclaredFields()) {
+  public static Object getClientTracker(GameTestHelper helper, Entity entity) {
+    Field trackedEntitiesField = findFieldByType(ChunkMap.class, Int2ObjectMap.class);
+    try {
+      trackedEntitiesField.setAccessible(true);
+      ChunkMap chunkMap = helper.getLevel().getChunkSource().chunkMap;
+      return ((Int2ObjectMap<?>) trackedEntitiesField.get(chunkMap)).get(entity.getId());
+    } catch (IllegalAccessException e) {
+      throw new IllegalStateException("Unable to read the tracked entities", e);
+    }
+  }
+
+  private static Field findFieldByType(Class<?> ownerType, Class<?> fieldType) {
+    for (Field field : ownerType.getDeclaredFields()) {
       if (field.getType() == fieldType) {
         return field;
       }
     }
-    throw new IllegalStateException("ServerLevel has no field of type " + fieldType.getName());
+    throw new IllegalStateException(
+        ownerType.getName() + " has no field of type " + fieldType.getName());
   }
 }

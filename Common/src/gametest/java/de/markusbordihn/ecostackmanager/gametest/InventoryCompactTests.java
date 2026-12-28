@@ -20,6 +20,7 @@
 package de.markusbordihn.ecostackmanager.gametest;
 
 import de.markusbordihn.ecostackmanager.inventory.InventoryCompactor;
+import java.util.Map;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.player.Player;
@@ -57,8 +58,13 @@ public final class InventoryCompactTests {
     player.getInventory().add(new ItemStack(Items.GOLD_NUGGET, 64));
     player.getInventory().add(new ItemStack(Items.GOLD_NUGGET, 17));
 
-    InventoryCompactor.compact(player);
+    InventoryCompactor.CompactResult compactResult = InventoryCompactor.compact(player);
 
+    GameTestHelpers.assertEquals(
+        helper,
+        "Only the nuggets and the block should be reported, not the ingots in between",
+        new InventoryCompactor.CompactResult(81, Map.of(Items.GOLD_BLOCK, 1)),
+        compactResult);
     GameTestHelpers.assertEquals(
         helper,
         "81 nuggets should become 1 block",
@@ -76,7 +82,7 @@ public final class InventoryCompactTests {
     player.getInventory().add(new ItemStack(Items.SAND, 4));
     player.getInventory().add(new ItemStack(Items.MELON_SLICE, 9));
 
-    int consumedItems = InventoryCompactor.compact(player);
+    int consumedItems = InventoryCompactor.compact(player).consumedItems();
 
     GameTestHelpers.assertEquals(helper, "Nothing should be compacted", 0, consumedItems);
     GameTestHelpers.assertEquals(
@@ -92,7 +98,7 @@ public final class InventoryCompactTests {
     namedIngots.setHoverName(Component.literal("Named"));
     player.getInventory().add(namedIngots);
 
-    int consumedItems = InventoryCompactor.compact(player);
+    int consumedItems = InventoryCompactor.compact(player).consumedItems();
 
     GameTestHelpers.assertEquals(helper, "Named ingots should not be compacted", 0, consumedItems);
     GameTestHelpers.assertEquals(

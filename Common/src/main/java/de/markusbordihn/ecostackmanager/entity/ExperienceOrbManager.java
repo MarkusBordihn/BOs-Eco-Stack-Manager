@@ -214,6 +214,7 @@ public class ExperienceOrbManager {
         experienceOrb,
         existingExperienceOrb,
         newExperienceValue);
+    int previousIcon = existingExperienceOrb.getIcon();
     ExperienceOrbAccessor existingExperienceOrbAccessor =
         (ExperienceOrbAccessor) existingExperienceOrb;
     existingExperienceOrbAccessor.setValue((int) newExperienceValue);
@@ -232,7 +233,20 @@ public class ExperienceOrbManager {
           experienceOrb.getZ());
     }
 
+    if (existingExperienceOrb.getIcon() != previousIcon) {
+      resendSpawnPacketWithNewValue(existingExperienceOrb);
+    }
+
     return true;
+  }
+
+  private static void resendSpawnPacketWithNewValue(ExperienceOrb experienceOrb) {
+    // ChunkMap#addEntity throws if an orb whose chunk is not active yet gets tracked a second time.
+    if (experienceOrb.level() instanceof ServerLevel serverLevel
+        && serverLevel.getEntity(experienceOrb.getId()) == experienceOrb) {
+      serverLevel.getChunkSource().removeEntity(experienceOrb);
+      serverLevel.getChunkSource().addEntity(experienceOrb);
+    }
   }
 
   // Vanilla ExperienceOrb#playerTouch grants the value once per count, so merge value * count.
