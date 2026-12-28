@@ -22,7 +22,8 @@ server only and works with vanilla clients on Forge, Fabric and NeoForge.
 
 - **Item merging**: Drops of the same item within `collect_radius` merge into one entity. Merges
   never lose items, never reach through walls and keep the younger despawn timer. Drops already
-  lying on the ground merge every `resting_merge_interval_seconds`.
+  lying on the ground merge every `resting_merge_interval_seconds`. A short green sparkle shows
+  where drops merged (`merge_particles`).
 - **Oversized piles** (opt-in): With `oversized_stacks=true`, up to `max_oversized_count` items
   (default 4,096) share one entity, labeled like `Cobblestone ×1,024`. Players and hoppers take
   normal stacks from it, and the pile is saved with the world.
@@ -48,7 +49,7 @@ server only and works with vanilla clients on Forge, Fabric and NeoForge.
 | Merges XP orbs                         |        ✅         |   ✅   |       ✅        |
 | Merges dropped items                   |        ✅         |   ❌   |       ✅        |
 | Thousands of items in one pile         |        ✅         |   ❌   |       ❌        |
-| Protects player death drops            |        ✅         |   ❌   |       ❌        |
+| Protects player death drops            |        ✅         |   ❌   |       ✅        |
 | Despawn time per item, tag or mod      |        ✅         |   ❌   |       ❌        |
 | Item tags and mod wildcards in lists   |        ✅         |   ❌   |       ❌        |
 | `collect` and `compact` commands       |        ✅         |   ❌   |       ❌        |
