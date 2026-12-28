@@ -27,6 +27,17 @@ import org.junit.jupiter.api.Test;
 class StatsCommandTest {
 
   @Test
+  @DisplayName("A dimension without drops takes one short line")
+  void dimensionLineIsShortWithoutDrops() {
+    assertEquals(
+        "- minecraft:the_nether: no drops",
+        StatsCommand.createDimensionLine("minecraft:the_nether", 0, 0, 0, 0, 0, 0));
+    assertEquals(
+        "- minecraft:overworld: items 46 (40 tracked), orbs 2 (1 tracked), piles 3 (+960 items)",
+        StatsCommand.createDimensionLine("minecraft:overworld", 46, 40, 2, 1, 3, 960));
+  }
+
+  @Test
   @DisplayName("Hotspot teleport stays in the hotspot's dimension")
   void teleportCommandTargetsHotspotDimension() {
     assertEquals(

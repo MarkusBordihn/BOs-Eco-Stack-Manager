@@ -52,10 +52,18 @@ public class CollectCommand extends Command {
   public static int collect(final CommandSourceStack context, final int radius)
       throws CommandSyntaxException {
     ServerPlayer serverPlayer = context.getPlayerOrException();
-    int collectedEntities =
+    DropCollector.CollectedDrops collectedDrops =
         DropCollector.collect(serverPlayer.level(), serverPlayer.position(), radius);
     return sendSuccessMessage(
         context,
-        "Collected " + collectedEntities + " items and experience orbs within " + radius + " blocks.");
+        "Collected "
+            + collectedDrops.dropCount()
+            + " drops ("
+            + collectedDrops.itemCount()
+            + " items) and "
+            + collectedDrops.experienceOrbCount()
+            + " experience orbs within "
+            + radius
+            + " blocks.");
   }
 }
