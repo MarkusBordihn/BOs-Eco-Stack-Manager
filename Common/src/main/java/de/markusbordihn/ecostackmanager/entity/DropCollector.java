@@ -33,10 +33,9 @@ public final class DropCollector {
 
   private DropCollector() {}
 
-  public static int collect(ServerLevel serverLevel, Vec3 targetPosition, int radius) {
+  public static CollectedDrops collect(ServerLevel serverLevel, Vec3 targetPosition, int radius) {
     AABB searchArea = AABB.ofSize(targetPosition, radius * 2.0d, radius * 2.0d, radius * 2.0d);
-    List<Entity> collectableEntities = new ArrayList<>();
-    collectableEntities.addAll(
+    List<ItemEntity> itemEntities =
         serverLevel.getEntitiesOfClass(
             ItemEntity.class,
             searchArea,
@@ -44,18 +43,25 @@ public final class DropCollector {
                 itemEntity.getType() == EntityTypes.ITEM
                     && itemEntity.isAlive()
                     && !itemEntity.hasPickUpDelay()
-                    && !DropProtection.isDecoration(itemEntity)));
-    collectableEntities.addAll(
+                    && !DropProtection.isDecoration(itemEntity));
+    List<ExperienceOrb> experienceOrbs =
         serverLevel.getEntitiesOfClass(
             ExperienceOrb.class,
             searchArea,
             experienceOrb ->
-                experienceOrb.isAlive() && !DropProtection.isDecoration(experienceOrb)));
+                experienceOrb.isAlive() && !DropProtection.isDecoration(experienceOrb));
 
+    List<Entity> collectableEntities = new ArrayList<>(itemEntities);
+    collectableEntities.addAll(experienceOrbs);
     for (Entity collectableEntity : collectableEntities) {
       collectableEntity.teleportTo(targetPosition.x, targetPosition.y, targetPosition.z);
       collectableEntity.setDeltaMovement(Vec3.ZERO);
     }
-    return collectableEntities.size();
+    return new CollectedDrops(
+        itemEntities.size(),
+        itemEntities.stream().mapToLong(OversizedStackManager::getTotalCount).sum(),
+        experienceOrbs.size());
   }
+
+  public record CollectedDrops(int dropCount, long itemCount, int experienceOrbCount) {}
 }

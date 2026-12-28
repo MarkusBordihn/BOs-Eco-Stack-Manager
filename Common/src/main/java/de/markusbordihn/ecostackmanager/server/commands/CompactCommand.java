@@ -25,13 +25,18 @@ import com.mojang.serialization.MapCodec;
 import de.markusbordihn.ecostackmanager.commands.Command;
 import de.markusbordihn.ecostackmanager.config.CommandConfig;
 import de.markusbordihn.ecostackmanager.inventory.InventoryCompactor;
+import java.util.Map;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.permissions.Permission;
 import net.minecraft.server.permissions.PermissionCheck;
 import net.minecraft.server.permissions.PermissionLevel;
 import net.minecraft.server.permissions.PermissionSet;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
 
 public class CompactCommand extends Command {
 
@@ -63,11 +68,25 @@ public class CompactCommand extends Command {
 
   public static int compact(final CommandSourceStack context) throws CommandSyntaxException {
     ServerPlayer serverPlayer = context.getPlayerOrException();
-    int consumedItems = InventoryCompactor.compact(serverPlayer);
-    if (consumedItems == 0) {
+    InventoryCompactor.CompactResult compactResult = InventoryCompactor.compact(serverPlayer);
+    if (compactResult.consumedItems() == 0) {
       return sendFailureMessage(context, "Nothing to compact.");
     }
 
-    return sendSuccessMessage(context, "Compacted " + consumedItems + " items.");
+    return sendSuccessMessage(context, createSuccessMessage(compactResult));
+  }
+
+  private static Component createSuccessMessage(InventoryCompactor.CompactResult compactResult) {
+    MutableComponent message =
+        Component.literal("Compacted " + compactResult.consumedItems() + " items into ");
+    String separator = "";
+    for (Map.Entry<Item, Integer> createdItem : compactResult.createdItems().entrySet()) {
+      message
+          .append(separator)
+          .append(new ItemStack(createdItem.getKey()).getHoverName())
+          .append(" ×" + createdItem.getValue());
+      separator = ", ";
+    }
+    return message.append(".");
   }
 }
