@@ -20,8 +20,8 @@
 package de.markusbordihn.ecostackmanager.server.commands;
 
 import com.mojang.brigadier.builder.ArgumentBuilder;
-import de.markusbordihn.ecostackmanager.Constants;
 import de.markusbordihn.ecostackmanager.commands.Command;
+import de.markusbordihn.ecostackmanager.config.ItemEntityConfig;
 import de.markusbordihn.ecostackmanager.entity.ExperienceOrbManager;
 import de.markusbordihn.ecostackmanager.entity.ItemEntityManager;
 import de.markusbordihn.ecostackmanager.entity.OversizedStackManager;
@@ -51,28 +51,48 @@ public class StatsCommand extends Command {
   }
 
   public static int showStats(final CommandSourceStack context) {
-    sendStatsLine(context, Constants.MOD_NAME + " (tracked / loaded):");
+    sendStatsLine(
+        context,
+        "Item limits: "
+            + formatLimit(ItemEntityConfig.maxNumberOfItemsPerWorld)
+            + " per dimension, "
+            + formatLimit(ItemEntityConfig.maxNumberOfItemsPerType)
+            + " per item type");
     for (ServerLevel serverLevel : context.getServer().getAllLevels()) {
       sendStatsLine(
           context,
-          "- "
-              + serverLevel.dimension().location()
-              + ": items "
-              + ItemEntityManager.getTrackedItemEntityCount(serverLevel)
-              + " / "
-              + serverLevel.getEntities(EntityType.ITEM, Entity::isAlive).size()
-              + ", experience orbs "
-              + ExperienceOrbManager.getTrackedExperienceOrbCount(serverLevel)
-              + " / "
-              + serverLevel.getEntities(EntityType.EXPERIENCE_ORB, Entity::isAlive).size()
-              + ", oversized stacks "
-              + OversizedStackManager.getOversizedStackCount(serverLevel)
-              + " (+"
-              + OversizedStackManager.getReservedItemCount(serverLevel)
-              + " reserved items)");
+          createDimensionLine(
+              serverLevel.dimension().location().toString(),
+              serverLevel.getEntities(EntityType.ITEM, Entity::isAlive).size(),
+              ItemEntityManager.getTrackedItemEntityCount(serverLevel),
+              serverLevel.getEntities(EntityType.EXPERIENCE_ORB, Entity::isAlive).size(),
+              ExperienceOrbManager.getTrackedExperienceOrbCount(serverLevel),
+              OversizedStackManager.getOversizedStackCount(serverLevel),
+              OversizedStackManager.getReservedItemCount(serverLevel)));
       sendHotspots(context, serverLevel);
     }
     return SINGLE_SUCCESS;
+  }
+
+  static String createDimensionLine(
+      String dimensionId,
+      int loadedItems,
+      int trackedItems,
+      int loadedOrbs,
+      int trackedOrbs,
+      int piles,
+      long reservedItems) {
+    if (loadedItems == 0 && loadedOrbs == 0) {
+      return "- " + dimensionId + ": no drops";
+    }
+
+    return String.format(
+        "- %s: items %d (%d tracked), orbs %d (%d tracked), piles %d (+%d items)",
+        dimensionId, loadedItems, trackedItems, loadedOrbs, trackedOrbs, piles, reservedItems);
+  }
+
+  private static String formatLimit(int limit) {
+    return limit > 0 ? String.valueOf(limit) : "off";
   }
 
   private static void sendHotspots(final CommandSourceStack context, ServerLevel serverLevel) {

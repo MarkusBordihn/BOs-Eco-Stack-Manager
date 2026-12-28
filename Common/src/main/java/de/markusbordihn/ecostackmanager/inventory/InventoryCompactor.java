@@ -40,20 +40,33 @@ public final class InventoryCompactor {
 
   private InventoryCompactor() {}
 
-  public static int compact(Player player) {
-    int consumedItems = 0;
-    for (int pass = 0; pass < MAX_COMPACTING_PASSES; pass++) {
-      int consumedItemsInPass = compactOnce(player.getInventory(), player.level());
-      if (consumedItemsInPass == 0) {
-        break;
-      }
-      consumedItems += consumedItemsInPass;
+  public record CompactResult(int consumedItems, Map<Item, Integer> createdItems) {
+
+    private static CompactResult of(Map<Item, Integer> itemCountChanges) {
+      int consumedItems =
+          -itemCountChanges.values().stream()
+              .filter(countChange -> countChange < 0)
+              .mapToInt(Integer::intValue)
+              .sum();
+      Map<Item, Integer> createdItems = new LinkedHashMap<>(itemCountChanges);
+      createdItems.values().removeIf(countChange -> countChange <= 0);
+      return new CompactResult(consumedItems, createdItems);
     }
-    return consumedItems;
   }
 
-  private static int compactOnce(Inventory inventory, Level level) {
-    int consumedItems = 0;
+  public static CompactResult compact(Player player) {
+    Map<Item, Integer> itemCountChanges = new LinkedHashMap<>();
+    for (int pass = 0; pass < MAX_COMPACTING_PASSES; pass++) {
+      if (!compactOnce(player.getInventory(), player.level(), itemCountChanges)) {
+        break;
+      }
+    }
+    return CompactResult.of(itemCountChanges);
+  }
+
+  private static boolean compactOnce(
+      Inventory inventory, Level level, Map<Item, Integer> itemCountChanges) {
+    boolean hasCompactedItems = false;
     for (Map.Entry<Item, Integer> itemCount : countUnmodifiedItems(inventory).entrySet()) {
       for (int gridSize : GRID_SIZES) {
         int ingredientsPerCraft = gridSize * gridSize;
@@ -70,11 +83,13 @@ public final class InventoryCompactor {
         int crafts = itemCount.getValue() / ingredientsPerCraft;
         removeUnmodifiedItems(inventory, itemCount.getKey(), crafts * ingredientsPerCraft);
         inventory.placeItemBackInInventory(result.get().copyWithCount(crafts));
-        consumedItems += crafts * ingredientsPerCraft;
+        itemCountChanges.merge(itemCount.getKey(), -crafts * ingredientsPerCraft, Integer::sum);
+        itemCountChanges.merge(result.get().getItem(), crafts, Integer::sum);
+        hasCompactedItems = true;
         break;
       }
     }
-    return consumedItems;
+    return hasCompactedItems;
   }
 
   private static Optional<ItemStack> findReversibleResult(

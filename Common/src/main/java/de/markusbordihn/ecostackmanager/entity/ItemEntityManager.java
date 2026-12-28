@@ -72,6 +72,7 @@ public class ItemEntityManager {
     itemWorldEntityMap.clear();
     pendingTypeRemovals.clear();
     pendingWorldRemovals.clear();
+    MergeParticles.handleServerStopping();
     itemEntityVerificationCounter = 0;
     ticksSinceLimitCheck = 0;
     ticksSinceRestingMerge = 0;
@@ -89,6 +90,8 @@ public class ItemEntityManager {
       ticksSinceLimitCheck = 0;
       enforceItemLimits();
     }
+
+    MergeParticles.handleServerTick();
   }
 
   public static void mergeRestingItems() {
@@ -505,6 +508,7 @@ public class ItemEntityManager {
       mergeItemStacks(
           itemEntity, itemEntity.getItem(), existingItemEntity, existingItemEntity.getItem());
     }
+    MergeParticles.queue(existingItemEntity);
   }
 
   private static void mergeItemStacks(

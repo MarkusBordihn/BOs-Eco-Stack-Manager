@@ -62,4 +62,9 @@ public class ExperienceOrbMergeGameTest {
   public void testMovePositionToLastDropMovesOrbOnlyWhenEnabled(GameTestHelper helper) {
     ExperienceOrbMergeTests.testMovePositionToLastDropMovesOrbOnlyWhenEnabled(helper);
   }
+
+  @GameTest(template = "eco_stack_manager:gametest.3x3x3")
+  public void testMergedOrbIsSentToClientsAgainOnlyWhenItGrows(GameTestHelper helper) {
+    ExperienceOrbMergeTests.testMergedOrbIsSentToClientsAgainOnlyWhenItGrows(helper);
+  }
 }

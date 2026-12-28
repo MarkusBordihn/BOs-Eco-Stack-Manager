@@ -143,6 +143,7 @@ class ConfigTest {
       Properties updatedProperties = Config.readConfigFile(configFile.toFile());
       assertEquals("10", updatedProperties.getProperty("minimum_removal_age_seconds"));
       assertEquals("30", updatedProperties.getProperty("resting_merge_interval_seconds"));
+      assertEquals("true", updatedProperties.getProperty("merge_particles"));
 
       Files.writeString(
           configFile, "minimum_removal_age_seconds=45\nresting_merge_interval_seconds=0\n");
