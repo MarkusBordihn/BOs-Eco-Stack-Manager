@@ -23,11 +23,14 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyDouble;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.RETURNS_DEFAULTS;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.withSettings;
 
@@ -51,6 +54,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.component.DataComponents;
+import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
@@ -86,6 +90,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.MockMakers;
+import org.mockito.verification.VerificationMode;
 
 class ItemEntityManagerTest {
 
@@ -233,6 +238,58 @@ class ItemEntityManagerTest {
     assertTrue(ItemEntityManager.handleItemJoinWorldEvent(second, level, false));
     assertEquals(2, first.getItem().getCount());
     assertTrue(second.isRemoved());
+  }
+
+  private static void mergeThreeDropsAndSendParticles(ServerLevel level) {
+    for (int identifier = 1; identifier <= 3; identifier++) {
+      ItemEntityManager.handleItemJoinWorldEvent(
+          new TestItemEntity(
+              level, identifier, 0.0d, 64.0d, 0.0d, new ItemStack(Items.COBBLESTONE, 1)),
+          level,
+          false);
+    }
+    for (int tick = 0; tick < 2 * MergeParticles.SEND_INTERVAL_TICKS; tick++) {
+      ItemEntityManager.handleServerTick();
+    }
+  }
+
+  private static void verifyMergeParticles(ServerLevel level, VerificationMode verificationMode) {
+    verify(level, verificationMode)
+        .sendParticles(
+            eq(ParticleTypes.HAPPY_VILLAGER),
+            anyDouble(),
+            anyDouble(),
+            anyDouble(),
+            anyInt(),
+            anyDouble(),
+            anyDouble(),
+            anyDouble(),
+            anyDouble());
+  }
+
+  @Test
+  @DisplayName("Several merges into the same drop show particles once")
+  void mergesIntoSameDropShowParticlesOnce() {
+    ServerLevel level = mockIsolatedLevel();
+
+    mergeThreeDropsAndSendParticles(level);
+
+    verifyMergeParticles(level, times(1));
+  }
+
+  @Test
+  @DisplayName("With merge_particles=false merging shows no particles")
+  void disabledMergeParticlesAreNotSent() {
+    ServerLevel level = mockIsolatedLevel();
+    boolean previousMergeParticles = ItemEntityConfig.mergeParticles;
+    ItemEntityConfig.mergeParticles = false;
+    try {
+      mergeThreeDropsAndSendParticles(level);
+
+      verifyMergeParticles(level, never());
+    } finally {
+      ItemEntityConfig.mergeParticles = previousMergeParticles;
+    }
   }
 
   @Test
