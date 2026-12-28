@@ -5,6 +5,16 @@
 This change log includes the summarized changes.
 For the full changelog, please go to the [GitHub History][history] instead.
 
+### 2.2.0
+
+- Fixed `compact` counting items twice when it packs in several steps, like nuggets into blocks.
+- Fixed Forge clients without the mod showing the server as incompatible in the server list.
+- Fixed merged experience orbs not growing visibly on Minecraft 1.20.1 and 1.21.1.
+- Added `merge_particles` (default `true`) to show a short green sparkle where drops merge.
+- Improved the `collect` message to show the number of drops, items and experience orbs.
+- Improved the `compact` message to name the created items.
+- Improved `stats` to show the item limits and to use shorter, clearer lines.
+
 ### 2.1.0
 
 - Fixed item limits removing contents of broken containers and items dropped by players.

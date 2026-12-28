@@ -70,6 +70,7 @@ public class ItemEntityConfig extends Config {
   public static int restingMergeIntervalSeconds = 30;
   public static int maxStackSize = 64;
   public static boolean movePositionToLastDrop = false;
+  public static boolean mergeParticles = true;
   public static boolean oversizedStacks = false;
   public static int maxOversizedCount = 4096;
   public static int verificationCycle = 64;
@@ -134,6 +135,7 @@ public class ItemEntityConfig extends Config {
         parseIntInRange(properties, "max_stack_size", maxStackSize, 1, VANILLA_MAX_STACK_SIZE);
     movePositionToLastDrop =
         parseConfigValue(properties, "move_position_to_last_drop", movePositionToLastDrop);
+    mergeParticles = parseConfigValue(properties, "merge_particles", mergeParticles);
     oversizedStacks = parseConfigValue(properties, "oversized_stacks", oversizedStacks);
     maxOversizedCount =
         parseIntInRange(
